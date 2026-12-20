@@ -62,6 +62,109 @@ void main() {
       expect(c.isVerifiedAuthor, isTrue);
       expect(c.repliesContinuation, isNotNull);
       expect(c.publishedTime, isNotNull);
+      expect(
+        c.authorAvatar,
+        'https://yt3.ggpht.com/3s6evpqAiDU9tQR4sC2siJippbH2RWVPnwHgyl4V0th2iuQz0VDQZbUhQBGmsxLYo-mjG6TqZQ=s88-c-k-c0x00ffffff-no-rj',
+      );
+    });
+
+    test('extracts and normalizes avatars from modern and nested variants',
+        () {
+      Map<String, dynamic> pageWithAuthor(Map<String, dynamic> author) => {
+            'onResponseReceivedEndpoints': [
+              {
+                'reloadContinuationItemsCommand': {
+                  'continuationItems': [
+                    {
+                      'commentThreadRenderer': {
+                        'commentViewModel': {'commentId': 'C1'},
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            'frameworkUpdates': {
+              'entityBatchUpdate': {
+                'mutations': [
+                  {
+                    'payload': {
+                      'commentEntityPayload': {
+                        'key': 'k1',
+                        'properties': {'commentId': 'C1', 'content': {'content': 'x'}},
+                        'author': author,
+                        'toolbar': {},
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          };
+
+      final protocolRelative = parseCommentsPage(pageWithAuthor({
+        'displayName': '@proto',
+        'avatarThumbnailUrl': '//yt3.ggpht.com/proto=s88',
+      }));
+      expect(protocolRelative.items.first.authorAvatar,
+          'https://yt3.ggpht.com/proto=s88');
+
+      final nested = parseCommentsPage(pageWithAuthor({
+        'displayName': '@nested',
+        'avatar': {
+          'decoratedAvatarViewModel': {
+            'avatar': {
+              'avatarViewModel': {
+                'image': {
+                  'sources': [
+                    {
+                      'url':
+                          'https://yt3.ggpht.com/nested=s88-c-k-c0x00ffffff-no-rj'
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+      }));
+      expect(nested.items.first.authorAvatar,
+          'https://yt3.ggpht.com/nested=s88-c-k-c0x00ffffff-no-rj');
+
+      final broken = parseCommentsPage(pageWithAuthor({
+        'displayName': '@broken',
+        'avatarThumbnailUrl': 'not a url',
+      }));
+      expect(broken.items.first.authorAvatar, isNull);
+    });
+
+    test('legacy commentRenderer avatar is normalized and supports fallback',
+        () {
+      final resp = <String, dynamic>{
+        'onResponseReceivedEndpoints': [
+          {
+            'reloadContinuationItemsCommand': {
+              'continuationItems': [
+                {
+                  'commentRenderer': {
+                    'commentId': 'LEGACY1',
+                    'authorText': {'simpleText': '@legacy'},
+                    'authorThumbnail': {
+                      'thumbnails': [
+                        {'url': '//yt3.ggpht.com/legacy=s88'}
+                      ]
+                    },
+                    'contentText': {'simpleText': 'old'},
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      };
+      final page = parseCommentsPage(resp);
+      expect(page.items, hasLength(1));
+      expect(page.items.first.authorAvatar, 'https://yt3.ggpht.com/legacy=s88');
     });
 
     test('unwraps nested {commentViewModel:{...}} shape', () {

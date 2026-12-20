@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import '../core/avatar_url.dart';
 import '../models/kmep_models.dart';
 
 /// The pure parsing half of comment extraction: watch-next response ->
@@ -262,7 +263,7 @@ CommentInfo _threadFromPayload(
         props['commentId']?.toString() ?? vm['commentId']?.toString() ?? '',
     authorName: author['displayName']?.toString() ?? '',
     authorChannelId: author['channelId']?.toString() ?? '',
-    authorAvatar: author['avatarThumbnailUrl']?.toString(),
+    authorAvatar: _modernAuthorAvatar(author),
     text: props['content']?['content']?.toString() ?? '',
     likeCount: _compactCount(toolbar['likeCountLiked']?.toString()),
     replyCount: _compactCount(toolbar['replyCount']?.toString()),
@@ -347,10 +348,42 @@ Map<String, dynamic>? _unwrapCommentViewModel(dynamic raw) {
   return null;
 }
 
+/// Avatar of a comment author from the modern `commentEntityPayload` shape.
+/// YouTube has shipped several variants over time: a flat
+/// `avatarThumbnailUrl` (current), `avatarUrl`/`thumbnailUrl` aliases, or a
+/// nested `avatar`/avatarViewModel image node. Normalize every candidate and
+/// return null when none is a valid absolute HTTP(S) URL, so callers can
+/// render an initial fallback instead of a broken image.
+String? _modernAuthorAvatar(Map<String, dynamic> author) {
+  for (final value in [
+    author['avatarThumbnailUrl'],
+    author['avatarUrl'],
+    author['thumbnailUrl'],
+    author['authorThumbnailUrl'],
+  ]) {
+    final url = normalizeHttpUrl(value);
+    if (url.isNotEmpty) return url;
+  }
+  final nested = avatarUrlFromAvatarNode(author['avatar']);
+  if (nested.isNotEmpty) return nested;
+  return null;
+}
+
 String? _legacyAvatar(Map<String, dynamic> r) {
-  final thumbs = r['authorThumbnail']?['thumbnails'];
+  for (final value in [
+    r['authorThumbnailUrl'],
+    r['avatarThumbnailUrl'],
+    r['avatarUrl'],
+  ]) {
+    final url = normalizeHttpUrl(value);
+    if (url.isNotEmpty) return url;
+  }
+  final node = r['authorThumbnail'] ?? r['avatar'];
+  final url = avatarUrlFromAvatarNode(node);
+  if (url.isNotEmpty) return url;
+  final thumbs = node is Map ? node['thumbnails'] : null;
   if (thumbs is List && thumbs.isNotEmpty) {
-    return (thumbs.last as Map)['url']?.toString();
+    return normalizeHttpUrl((thumbs.last as Map)['url']);
   }
   return null;
 }
