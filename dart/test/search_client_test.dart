@@ -57,6 +57,15 @@ void main() {
                     {'url': '//i.ytimg.com/vi/abc123/large.jpg'},
                   ],
                 },
+                'channelThumbnailSupportedRenderers': {
+                  'channelThumbnailWithLinkRenderer': {
+                    'thumbnail': {
+                      'thumbnails': [
+                        {'url': '//yt3.ggpht.com/channel-avatar=s88'},
+                      ],
+                    },
+                  },
+                },
               },
             },
             // Duplicate of the same video via a different renderer shape —
@@ -77,6 +86,32 @@ void main() {
       expect(r.durationSeconds, 201);
       expect(r.viewCount, 4321);
       expect(r.thumbnailUrl, 'https://i.ytimg.com/vi/abc123/large.jpg');
+      expect(r.channelAvatar, 'https://yt3.ggpht.com/channel-avatar=s88');
+    });
+
+    test('берёт аватар из avatar.decoratedAvatarViewModel', () {
+      final response = {
+        'videoRenderer': {
+          'videoId': 'av1',
+          'title': {'simpleText': 't'},
+          'avatar': {
+            'decoratedAvatarViewModel': {
+              'avatar': {
+                'avatarViewModel': {
+                  'image': {
+                    'sources': [
+                      {'url': 'http://yt3.ggpht.com/avatar=s88'}
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+      final results = parseSearchResults(response);
+      expect(results.single.channelAvatar,
+          'https://yt3.ggpht.com/avatar=s88');
     });
 
     test('skips renderers with no videoId', () {

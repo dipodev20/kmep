@@ -221,6 +221,9 @@ class VideoSearchResult {
   final String videoId;
   final String title;
   final String channelName;
+
+  /// Нормализованный URL аватарки канала ('' если YouTube его не отдал).
+  final String channelAvatar;
   final int durationSeconds;
   final int viewCount;
   final String thumbnailUrl;
@@ -235,6 +238,7 @@ class VideoSearchResult {
     required this.viewCount,
     required this.thumbnailUrl,
     required this.uploadDate,
+    this.channelAvatar = '',
     this.isShort = false,
   });
 
@@ -242,6 +246,7 @@ class VideoSearchResult {
         'videoId': videoId,
         'title': title,
         'channelName': channelName,
+        'channelAvatar': channelAvatar,
         'durationSeconds': durationSeconds,
         'viewCount': viewCount,
         'thumbnailUrl': thumbnailUrl,

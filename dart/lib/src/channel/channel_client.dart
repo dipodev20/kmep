@@ -16,6 +16,7 @@
 
 import '../clients/client_configs.dart';
 import '../clients/innertube_client.dart';
+import '../core/avatar_url.dart';
 import '../models/kmep_models.dart';
 import '../search/search_client.dart' show runsText;
 
@@ -264,22 +265,42 @@ class ChannelClient {
     }
 
     final avatars = <String>[];
-    final avatarSources = vm['image']?['decoratedAvatarViewModel']?['avatar']
-        ?['avatarViewModel']?['image']?['sources'];
-    if (avatarSources is List) {
-      for (final s in avatarSources) {
-        final url = (s as Map)['url']?.toString();
-        if (url != null && url.isNotEmpty) avatars.add(url);
+    void addAvatarUrl(dynamic candidate) {
+      final url = normalizeHttpUrl(candidate);
+      if (url.isNotEmpty && !avatars.contains(url)) avatars.add(url);
+    }
+
+    void addAvatarList(dynamic list) {
+      if (list is! List) return;
+      for (final s in list) {
+        addAvatarUrl(s is Map ? s['url'] : s);
       }
     }
+
+    // Новый pageHeaderRenderer -> decoratedAvatarViewModel.
+    final avatarSources = vm['image']?['decoratedAvatarViewModel']?['avatar']
+        ?['avatarViewModel']?['image']?['sources'];
+    addAvatarList(avatarSources);
     if (avatars.isEmpty) {
-      final t = meta?['avatar']?['thumbnails'];
-      if (t is List) {
-        for (final s in t) {
-          final url = (s as Map)['url']?.toString();
-          if (url != null && url.isNotEmpty) avatars.add(url);
+      addAvatarUrl(avatarUrlFromAvatarNode(vm['image']));
+    }
+    // channelMetadataRenderer.avatar.thumbnails.
+    if (avatars.isEmpty) {
+      addAvatarList(meta?['avatar']?['thumbnails']);
+    }
+    // Старый header: c4TabbedHeaderRenderer.avatar.thumbnails.
+    if (avatars.isEmpty) {
+      addAvatarList(resp['header']?['c4TabbedHeaderRenderer']?['avatar']
+          ?['thumbnails']);
+    }
+    // Последний шанс: аватар владельца в любом узле ответа.
+    if (avatars.isEmpty) {
+      _walk(resp, (node) {
+        if (avatars.isEmpty) {
+          final owner = node['videoOwnerRenderer'];
+          if (owner is Map) addAvatarList(owner['thumbnail']?['thumbnails']);
         }
-      }
+      });
     }
 
     var banner = '';
@@ -450,25 +471,35 @@ class ChannelClient {
                   '';
             }
             if (channelAvatar.isEmpty) {
-              final t = owner['thumbnail']?['thumbnails'];
-              if (t is List && t.isNotEmpty) {
-                channelAvatar = (t.last as Map)['url']?.toString() ?? '';
-              }
+              channelAvatar = avatarUrlFromList(
+                  owner['thumbnail']?['thumbnails']);
             }
           }
         }
       }
     }
     if (channelAvatar.isEmpty && vm != null) {
+      channelAvatar = avatarUrlFromAvatarNode(vm['image']);
+    }
+    if (channelAvatar.isEmpty && vm != null) {
       _walk(vm['metadata'], (node) {
         if (channelAvatar.isEmpty) {
           final srcs = node['avatarViewModel']?['image']?['sources'];
-          if (srcs is List && srcs.isNotEmpty) {
-            channelAvatar = (srcs.last as Map)['url']?.toString() ?? '';
+          channelAvatar = avatarUrlFromList(srcs);
+        }
+      });
+    }
+    if (channelAvatar.isEmpty) {
+      _walk(resp, (node) {
+        if (channelAvatar.isEmpty) {
+          final owner = node['videoOwnerRenderer'];
+          if (owner is Map) {
+            channelAvatar = avatarUrlFromList(owner['thumbnail']?['thumbnails']);
           }
         }
       });
     }
+    channelAvatar = normalizeHttpUrl(channelAvatar);
 
     var description = '';
     // Playlist descriptions живут в микроданных страницы; InnerTube
@@ -546,6 +577,7 @@ class ChannelClient {
 
     var duration = 0;
     var thumb = '';
+    final channelAvatar = channelAvatarFromLockup(lockup);
     final thumbVm = lockup['contentImage']?['thumbnailViewModel'];
     if (thumbVm is Map) {
       final srcs = thumbVm['image']?['sources'];
@@ -570,12 +602,13 @@ class ChannelClient {
         }
       }
     }
-    if (thumb.startsWith('//')) thumb = 'https:$thumb';
+    thumb = normalizeHttpUrl(thumb);
 
     return VideoSearchResult(
       videoId: contentId,
       title: title,
       channelName: '',
+      channelAvatar: channelAvatar,
       durationSeconds: duration,
       viewCount: viewsText.isEmpty ? 0 : _countFromText(viewsText),
       thumbnailUrl: thumb,
@@ -590,7 +623,8 @@ class ChannelClient {
     return VideoSearchResult(
       videoId: id,
       title: runsText(r['title']) ?? '',
-      channelName: '',
+      channelName: runsText(r['shortBylineText']) ?? '',
+      channelAvatar: channelAvatarFromRenderer(r),
       durationSeconds: _durationFromBadge(runsText(r['lengthText']) ?? ''),
       viewCount: _countFromText(runsText(r['viewCountText']) ?? ''),
       thumbnailUrl: _lastThumbnail(r),
@@ -606,6 +640,7 @@ class ChannelClient {
       videoId: id,
       title: runsText(r['title']) ?? '',
       channelName: runsText(r['shortBylineText']) ?? '',
+      channelAvatar: channelAvatarFromRenderer(r),
       durationSeconds: int.tryParse(r['lengthSeconds']?.toString() ?? '') ?? 0,
       viewCount: 0,
       thumbnailUrl: _lastThumbnail(r),
@@ -616,9 +651,7 @@ class ChannelClient {
   static String _lastThumbnail(Map<String, dynamic> r) {
     final t = r['thumbnail']?['thumbnails'];
     if (t is List && t.isNotEmpty) {
-      var url = (t.last as Map)['url']?.toString() ?? '';
-      if (url.startsWith('//')) url = 'https:$url';
-      return url;
+      return normalizeHttpUrl((t.last as Map)['url']);
     }
     return '';
   }

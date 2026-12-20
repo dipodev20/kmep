@@ -38,6 +38,7 @@ class RemoteConfig {
   const RemoteConfig({
     this.kmepVersion = '1.0',
     this.clientPriority = const [
+      'VISIONOS',
       'ANDROID_VR',
       'WEB',
       'IOS',
@@ -59,7 +60,7 @@ class RemoteConfig {
   factory RemoteConfig.fromJson(Map<String, dynamic> json) => RemoteConfig(
         kmepVersion: json['kmep_version'] as String? ?? '1.0',
         clientPriority: (json['client_priority'] as List?)?.cast<String>() ??
-            const ['ANDROID_VR', 'WEB', 'IOS', 'WEB_SAFARI', 'TV'],
+            const ['VISIONOS', 'ANDROID_VR', 'WEB', 'IOS', 'WEB_SAFARI', 'TV'],
         enableEmbeddedYtdlp: json['enable_embedded_ytdlp'] as bool? ?? true,
         backendEndpoint: json['backend_endpoint'] as String?,
         backendTimeoutMs: (json['backend_timeout_ms'] as num?)?.toInt() ?? 5000,

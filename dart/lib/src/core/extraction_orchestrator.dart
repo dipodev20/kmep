@@ -21,6 +21,7 @@ import '../clients/innertube_client.dart';
 import '../models/kmep_models.dart';
 import '../parsers/player_parser.dart';
 import '../resolvers/stream_resolver.dart';
+import 'avatar_url.dart';
 import 'cache_manager.dart';
 import 'po_token.dart';
 import 'remote_config.dart';
@@ -136,19 +137,17 @@ class ExtractionOrchestrator {
           final poToken =
               clientConfig.requiresPoToken ? await _poToken(videoId) : null;
 
-          // STS и visitorData берутся из watch-страницы один раз на видео.
-          // STS нужен browser-клиентам, visitorData — TVHTML5 (needsVisitorData).
-          int? sts;
-          String? visitorData;
-          if (clientConfig.needsSignatureTimestamp ||
-              clientConfig.needsVisitorData) {
-            final meta = await _watchMeta(videoId);
-            sts = clientConfig.needsSignatureTimestamp
-                ? meta?.signatureTimestamp
-                : null;
-            visitorData =
-                clientConfig.needsVisitorData ? meta?.visitorData : null;
-          }
+          // Watch-мета теперь для ВСЕХ клиентов: visitorData уходит в
+          // запрос (X-Goog-Visitor-Id + context.client.visitorData) —
+          // паритет с yt-dlp. Без него GVS-токен, забинденный на visitor,
+          // не совпадает с анонимным контекстом запроса, и player/CDN
+          // отвечает бот-чеком/403. Кэш провайдера делает fetch
+          // одноразовым на видео.
+          final meta = await _watchMeta(videoId);
+          final sts = clientConfig.needsSignatureTimestamp
+              ? meta?.signatureTimestamp
+              : null;
+          final visitorData = meta?.visitorData;
           final raw = await client.fetchPlayer(
             videoId,
             poToken: poToken,
@@ -175,23 +174,43 @@ class ExtractionOrchestrator {
           });
 
           if (needsCipherResolve && !video.isLive) {
-            final meta = await _watchMeta(videoId);
             final playerJsUrl = meta?.playerJsUrl;
-            if (playerJsUrl != null) {
-              final resolvedStreams = await streamResolver.resolve(rawFormats,
-                  playerJsUrl: playerJsUrl);
-              video =
-                  _withStreams(video, _applyPoToken(resolvedStreams, poToken));
+            if (playerJsUrl == null) {
+              // Нельзя отдавать плееру сырые URL с n/signatureCipher:
+              // CDN ответит 403/ExoPlayer Source error. Честно роняем
+              // клиента, чтобы сработал следующий по приоритету.
+              throw KMEPException(
+                KMEPErrorCode.partial,
+                '$clientId: stream URLs need player.js resolution, '
+                'but watch meta/player.js is unavailable',
+                clientId: clientId,
+              );
             }
-            // playerJsUrl == null -> остаётся сырой парс (пустые url у
-            // cipher-форматов), ниже сработает "No streams" и фолбэк.
+            final resolvedStreams = await streamResolver.resolve(rawFormats,
+                playerJsUrl: playerJsUrl);
+            video = _withStreams(
+                video,
+                _applyPoToken(_sanitizeStreams(resolvedStreams), poToken));
           } else if (!video.isLive) {
-            video = _withStreams(video, _applyPoToken(video.streams, poToken));
+            video = _withStreams(
+                video,
+                _applyPoToken(_sanitizeStreams(video.streams), poToken));
+          } else {
+            video = _withStreams(video, _sanitizeStreams(video.streams));
           }
 
-          if (video.streams.isEmpty && video.hlsManifestUrl == null) {
+          final avatar = normalizeHttpUrl(meta?.channelAvatar);
+          if (avatar.isNotEmpty &&
+              (video.channelAvatar == null || video.channelAvatar!.isEmpty)) {
+            video = _withChannelAvatar(video, avatar);
+          }
+
+          final hasPlayable = video.streams.isNotEmpty ||
+              (video.hlsManifestUrl != null &&
+                  _isPlayableUrl(video.hlsManifestUrl!));
+          if (!hasPlayable) {
             throw KMEPException(
-                KMEPErrorCode.partial, 'No streams from $clientId',
+                KMEPErrorCode.partial, 'No valid streams from $clientId',
                 clientId: clientId);
           }
 
@@ -239,13 +258,29 @@ class ExtractionOrchestrator {
         KMEPErrorCode.unavailable, 'All extraction methods exhausted: $errors');
   }
 
+  /// Отбрасывает пустые/относительные/не-HTTP(S) ссылки: такие потоки
+  /// ExoPlayer не сможет открыть (Source error).
+  List<KMEPStream> _sanitizeStreams(List<KMEPStream> streams) =>
+      streams.where((s) => _isPlayableUrl(s.url)).toList();
+
+  bool _isPlayableUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
   /// Добавляет pot= к googlevideo-URL, если токен есть. Для не-gv хостов
-  /// (HLS-плейлисты и пр.) токен не предназначен — не трогаем.
-  List<KMEPStream> _applyPoToken(List<KMEPStream> streams, String? poToken) {
+  /// (HLS-плейлисты и пр.) токен не предназначен — не трогаем. Повторно
+  /// не дублируем параметр, если он уже пришёл от клиента.
+  List<KMEPStream> _applyPoToken(
+      List<KMEPStream> streams, String? poToken) {
     if (poToken == null || poToken.isEmpty) return streams;
     return [
       for (final s in streams)
-        s.url.contains('googlevideo.com/')
+        _isGooglevideo(s.url) && !_hasQueryParam(s.url, 'pot')
             ? KMEPStream(
                 url: '${s.url}${s.url.contains('?') ? '&' : '?'}pot=$poToken',
                 quality: s.quality,
@@ -260,6 +295,17 @@ class ExtractionOrchestrator {
               )
             : s
     ];
+  }
+
+  bool _isGooglevideo(String url) {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return host == 'googlevideo.com' || host.endsWith('.googlevideo.com');
+  }
+
+  bool _hasQueryParam(String url, String name) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    return uri.queryParameters.containsKey(name);
   }
 
   bool _meetsTarget(VideoInfo v) {
@@ -288,8 +334,28 @@ class ExtractionOrchestrator {
         thumbnails: v.thumbnails,
         tags: v.tags,
         category: v.category,
+        likes: v.likes,
         isLive: v.isLive,
         streams: streams,
+        hlsManifestUrl: v.hlsManifestUrl,
+      );
+
+  VideoInfo _withChannelAvatar(VideoInfo v, String avatar) => VideoInfo(
+        videoId: v.videoId,
+        title: v.title,
+        description: v.description,
+        durationSeconds: v.durationSeconds,
+        viewCount: v.viewCount,
+        publishDate: v.publishDate,
+        channelId: v.channelId,
+        channelName: v.channelName,
+        channelAvatar: avatar,
+        thumbnails: v.thumbnails,
+        tags: v.tags,
+        category: v.category,
+        likes: v.likes,
+        isLive: v.isLive,
+        streams: v.streams,
         hlsManifestUrl: v.hlsManifestUrl,
       );
 

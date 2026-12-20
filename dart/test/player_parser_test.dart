@@ -349,11 +349,23 @@ void main() {
       );
     }
 
-    test('direct formats от ANDROID_VR: без watch-meta и без JS', () async {
-      final meta = _FakeMetaProvider();
+    test('direct formats от ANDROID_VR: без JS, visitorData из watch-meta',
+        () async {
+      final bodies = <Map<String, dynamic>>[];
+      final headers = <Map<String, String>>[];
+      final meta = _FakeMetaProvider(
+        meta: const WatchPageMeta(
+          visitorData: 'VISITOR_VD',
+          channelAvatar: 'https://yt3.ggpht.com/avatar.jpg',
+        ),
+      );
       final orchestrator = buildOrchestrator(
         clientPriority: const ['ANDROID_VR'],
-        responder: (_) => _okDirectResponse(),
+        responder: (req) {
+          bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+          headers.add(Map.from(req.headers));
+          return _okDirectResponse();
+        },
         metaProvider: meta,
         jsRuntime: _FakeJsRuntime([]),
       );
@@ -362,8 +374,54 @@ void main() {
 
       expect(video.videoId, 'vid1');
       expect(video.streams.single.url, 'https://gv.example/direct');
-      // ANDROID_VR не требует STS и cipher-резолва — watch-страница не нужна.
-      expect(meta.calls, 0);
+      // visitor-паритет: watch-мета нужна всем клиентам (1 кэшированный fetch).
+      expect(meta.calls, 1);
+      expect(bodies.single['context']['client']['visitorData'], 'VISITOR_VD');
+      expect(headers.single['X-Goog-Visitor-Id'], 'VISITOR_VD');
+      // Аватарка канала подтянулась из watch-страницы.
+      expect(video.channelAvatar, 'https://yt3.ggpht.com/avatar.jpg');
+      expect(meta.calls, 1);
+      orchestrator.dispose();
+    });
+
+    test('невалидные/пустые URL стримов отбрасываются', () async {
+      final orchestrator = buildOrchestrator(
+        clientPriority: const ['ANDROID_VR'],
+        responder: (_) => {
+          'playabilityStatus': {'status': 'OK'},
+          'videoDetails': {
+            'videoId': 'vid1',
+            'title': 't',
+            'isLive': false,
+            'thumbnail': {'thumbnails': []},
+          },
+          'streamingData': {
+            'formats': [
+              {
+                'itag': 18,
+                'url': '',
+                'mimeType': 'video/mp4; codecs="avc1.42001E"',
+                'height': 360,
+              },
+              {
+                'itag': 137,
+                'url': '//relative.example/v',
+                'mimeType': 'video/mp4; codecs="avc1.640028"',
+                'height': 1080,
+              },
+              {
+                'itag': 140,
+                'url': 'https://gv.example/ok',
+                'mimeType': 'audio/mp4; codecs="mp4a.40.2"',
+              },
+            ],
+          },
+        },
+        jsRuntime: _FakeJsRuntime([]),
+      );
+
+      final video = await orchestrator.fetchVideo('vid1');
+      expect(video.streams.map((s) => s.url), ['https://gv.example/ok']);
       orchestrator.dispose();
     });
 

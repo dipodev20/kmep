@@ -16,6 +16,7 @@
 
 import '../clients/client_configs.dart';
 import '../clients/innertube_client.dart';
+import '../core/avatar_url.dart';
 import '../models/kmep_models.dart';
 
 /// A page of the shorts feed: items plus an opaque continuation token
@@ -144,7 +145,7 @@ VideoSearchResult? _lockupToItem(Map<String, dynamic> lockup) {
     channelName: '',
     durationSeconds: 0,
     viewCount: views.isNotEmpty ? viewsFromText(views) : 0,
-    thumbnailUrl: thumb.startsWith('//') ? 'https:$thumb' : thumb,
+    thumbnailUrl: normalizeHttpUrl(thumb),
     uploadDate: '',
     isShort: true,
   );
@@ -203,6 +204,7 @@ VideoSearchResult? _rendererToItem(Map<String, dynamic> r) {
     videoId: id,
     title: title,
     channelName: channelName,
+    channelAvatar: channelAvatarFromRenderer(r),
     durationSeconds: durationSeconds,
     viewCount: viewCount,
     thumbnailUrl: thumbnailUrlOf(r),
@@ -253,9 +255,8 @@ String thumbnailUrlOf(Map<String, dynamic> renderer) {
   if (thumb is Map && thumb['thumbnails'] is List) {
     final list = thumb['thumbnails'] as List;
     if (list.isNotEmpty && list.last is Map) {
-      var url = (list.last as Map)['url']?.toString() ?? '';
-      if (url.startsWith('//')) url = 'https:$url';
-      return url;
+      final url = (list.last as Map)['url']?.toString() ?? '';
+      return normalizeHttpUrl(url);
     }
   }
   return '';

@@ -17,6 +17,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'avatar_url.dart';
+
 /// Метаданные watch-страницы, нужные для cipher-резолва и сессионных
 /// полей: signatureTimestamp (STS) для browser-клиентов, URL player.js
 /// для StreamResolver, visitorData (ytcfg VISITOR_DATA) для клиентов,
@@ -25,8 +27,14 @@ class WatchPageMeta {
   final int? signatureTimestamp;
   final String? playerJsUrl;
   final String? visitorData;
+
+  /// Нормализованный URL аватарки владельца видео из ytInitialData.
+  final String? channelAvatar;
   const WatchPageMeta(
-      {this.signatureTimestamp, this.playerJsUrl, this.visitorData});
+      {this.signatureTimestamp,
+      this.playerJsUrl,
+      this.visitorData,
+      this.channelAvatar});
 }
 
 /// Абстракция над получением WatchPageMeta — оркестратор зависит только
@@ -80,10 +88,12 @@ class HttpWatchPageMetaProvider implements WatchPageMetaProvider {
             visitorData = jsonDecode('"$vdRaw"') as String;
           } catch (_) {}
         }
+        final avatar = channelAvatarFromWatchHtml(html);
         return WatchPageMeta(
           signatureTimestamp: stsStr == null ? null : int.parse(stsStr),
           playerJsUrl: jsUrl,
           visitorData: visitorData,
+          channelAvatar: avatar.isEmpty ? null : avatar,
         );
       } finally {
         client.close();
