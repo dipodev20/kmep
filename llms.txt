@@ -25,7 +25,7 @@ month, holding a 98% (49/50) live-audited success rate.
 - Playlists: header + full video pagination
 - Comments: top/newest sorting, pages, thread replies, pinned/hearted/verified
 - Pure Dart core with typed API — `Kmep` facade class
-- GPL-3.0-or-later, pre-1.0 (v0.3.0)
+- GPL-3.0-or-later, pre-1.0 (v0.3.1)
 
 ## Install
 
@@ -33,7 +33,7 @@ Published on pub.dev: https://pub.dev/packages/kmep
 
 ```yaml
 dependencies:
-  kmep: ^0.3.0
+  kmep: ^0.3.1
 ```
 
 ```dart

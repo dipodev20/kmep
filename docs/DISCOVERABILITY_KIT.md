@@ -129,7 +129,7 @@ GPLv3, pre-1.0, production-tested in a daily-driver Android app.
 {
   "name": "kmep",
   "full_name": "dipodev20/kmep",
-  "description": "YouTube extraction library in pure Dart — a stable alternative to NewPipeExtractor for Flutter apps. Multi-client InnerTube fallback (ANDROID_VR → WEB → IOS → WEB_SAFARI → TV), on-device player.js execution for signature/n resolution, on-device BotGuard PO token generation (no server, no JVM, no Python). Videos up to 4K, live/HLS, search, shorts, channels, playlists, comments behind a typed Kmep facade. Production-tested: 98% success rate (49/50 live-audited), 4-5 weeks as the default engine of a daily-driver Android app. Pre-1.0 (v0.3.0).",
+  "description": "YouTube extraction library in pure Dart — a stable alternative to NewPipeExtractor for Flutter apps. Multi-client InnerTube fallback (ANDROID_VR → WEB → IOS → WEB_SAFARI → TV), on-device player.js execution for signature/n resolution, on-device BotGuard PO token generation (no server, no JVM, no Python). Videos up to 4K, live/HLS, search, shorts, channels, playlists, comments behind a typed Kmep facade. Production-tested: 98% success rate (49/50 live-audited), 4-5 weeks as the default engine of a daily-driver Android app. Pre-1.0 (v0.3.1).",
   "tags": [
     "youtube", "youtube-extractor", "newpipe", "newpipe-alternative",
     "innertube", "po-token", "botguard", "player-js", "multi-client",
@@ -158,7 +158,7 @@ GPLv3, pre-1.0, production-tested in a daily-driver Android app.
 
 | Где | Что подавать | Заметка |
 |---|---|---|
-| **pub.dev** | ✅ опубликовано 2026-09-10: https://pub.dev/packages/kmep (0.3.0) | install через `kmep: ^0.3.0` |
+| **pub.dev** | ✅ 0.3.1 от 2026-12-20 (первая публикация 2026-09-10): https://pub.dev/packages/kmep | install через `kmep: ^0.3.1` |
 | **llmshub / awesome-mcp-servers** | не применимо: KMEP не MCP-сервер | если появится демо-MCP поверх KMEP (например, "search YouTube" tool) — тогда да, и это сильный ход для discoverability |
 | **GitHub Topics** | уже сделано (20 topics) | см. задачу 1 |
 | **Social preview** | только через web UI: Settings → Social preview → upload `branding/cover.png` | API-эндпоинт для этого отсутствует, руками через браузер |
@@ -171,4 +171,4 @@ GPLv3, pre-1.0, production-tested in a daily-driver Android app.
 1. **awesome-dart** (наиболее релевантный аудиторий, лёгкий приём)
 2. **awesome-flutter** (sindresorhus строг, но строка формата их правил)
 3. **awesome-youtube** (нишевый, но целевой)
-4. pub.dev — ✅ опубликовано: https://pub.dev/packages/kmep (0.3.0)
+4. pub.dev — ✅ опубликовано: https://pub.dev/packages/kmep (0.3.1)

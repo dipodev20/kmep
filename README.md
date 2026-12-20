@@ -175,7 +175,7 @@ that combination had no production-tested option before this.
 
 ```yaml
 dependencies:
-  kmep: ^0.3.0
+  kmep: ^0.3.1
 ```
 
 (or via git, if you need unreleased changes:)

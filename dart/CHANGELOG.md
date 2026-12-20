@@ -12,9 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- pub.dev publishing is planned once the API settles (issue tracked in
-  README "Status").
 - Multi-site support is explicitly out of scope for the 1.0 horizon.
+
+## [0.3.1] — 2026-12-20
+
+Bugfix release: everything accumulated on main since 0.3.0 —
+avatar robustness and stream-selection hardening. No API changes.
+
+### Fixed
+
+- **Channel avatars** — robust extraction and normalization across
+  YouTube header shapes (`pageHeaderViewModel` and legacy
+  `c4TabbedHeaderRenderer`); shared `core/avatar_url.dart` helper.
+- **Comments** — hardened author avatar extraction against current
+  comment section shapes, with the same normalization rules.
+- **Stream selection** — safer candidate filtering: VISIONOS client
+  config parity, visitor-data parity across clients, URL validation
+  before streams are returned.
 
 ## [0.3.0] — 2026-09-10
 
@@ -144,7 +158,8 @@ the on-device BotGuard PO token proof (R1/R2/R3 experiments).
   APK project, Python emergency-fallback backend prototype
   (`backend/`, unused by the library).
 
-[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/dipodev20/kmep/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dipodev20/kmep/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dipodev20/kmep/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dipodev20/kmep/releases/tag/v0.1.0

@@ -6,7 +6,7 @@ description: >
   player.js execution, on-device PO token (BotGuard) generation.
   Videos up to 4K, live/HLS, search, shorts, channels, playlists,
   comments — behind a typed facade. 98% live-audited success rate.
-version: 0.3.0
+version: 0.3.1
 license: GPL-3.0-or-later
 homepage: https://github.com/dipodev20/kmep
 repository: https://github.com/dipodev20/kmep
