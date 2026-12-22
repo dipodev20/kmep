@@ -91,7 +91,7 @@ void main() {
     orchestrator.dispose();
   });
 
-  test('bundle returns 3 validated candidates in required fallback order',
+  test('bundle returns 2160p, 1080p and 720p H.264 candidates in order',
       () async {
     final checkedUrls = <String>{};
     final orchestrator = build(
@@ -103,6 +103,9 @@ void main() {
               height: 360, width: 640, bitrate: 500000),
         ],
         adaptive: [
+          _fmt(401, 'https://gv.example/avc1_2160',
+              'video/mp4; codecs="avc1.640033"',
+              height: 2160, width: 3840, bitrate: 8000000),
           _fmt(248, 'https://gv.example/vp9_1080',
               'video/webm; codecs="vp9"',
               height: 1080, width: 1920, bitrate: 4000000),
@@ -129,17 +132,24 @@ void main() {
 
     final bundle = await orchestrator.getPlayableStreams('vid1');
     expect(bundle.candidates, hasLength(3));
-    expect(bundle.candidates[0].video?.url, 'https://gv.example/vp9_1080');
+    expect(bundle.candidates[0].video?.url, 'https://gv.example/avc1_2160');
     expect(bundle.candidates[0].audio?.itag, 140);
-    expect(bundle.candidates[1].video?.url, 'https://gv.example/avc1_720');
+    expect(bundle.candidates[1].video?.url, 'https://gv.example/vp9_1080');
     expect(bundle.candidates[1].audio?.itag, 140);
-    expect(bundle.candidates[2].muxed?.itag, 18);
-    expect(bundle.candidates[2].muxed?.url, 'https://gv.example/mux18');
+    expect(bundle.candidates[2].video?.url, 'https://gv.example/avc1_720');
+    expect(bundle.candidates[2].audio?.itag, 140);
     for (final c in bundle.candidates) {
       for (final t in [c.muxed, c.video, c.audio]) {
         if (t != null) expect(checkedUrls, contains(t.url));
       }
     }
+    final allTracks = (bundle.metadata['allTracks'] as List?) ?? const [];
+    final urls = allTracks
+        .whereType<Map>()
+        .map((t) => t['url']?.toString() ?? '')
+        .toSet();
+    expect(urls, contains('https://gv.example/avc1_480'));
+    expect(urls, contains('https://gv.example/mux18'));
     orchestrator.dispose();
   });
 

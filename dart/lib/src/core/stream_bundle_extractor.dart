@@ -587,6 +587,10 @@ class StreamBundleExtractor {
               ? authorAvatar
               : (fallbackAvatar.isEmpty ? null : fallbackAvatar),
           'errors': errors,
+          'allTracks': [
+            for (final r in active)
+              for (final t in r.tracks) t.track.toJson(),
+          ],
         };
 
     StreamBundle build() => StreamBundle(
@@ -875,6 +879,16 @@ class StreamBundleExtractor {
         : null;
     addAdaptive(bestPair);
 
+    if (videos.isNotEmpty && audios.isNotEmpty) {
+      final upTo1080 = videos.where((v) {
+        final h = v.track.height;
+        return h != null && h > 0 && h <= 1080;
+      }).toList();
+      if (upTo1080.isNotEmpty) {
+        addAdaptive(_pickBestPair(upTo1080, audios));
+      }
+    }
+
     final aacAudios = audios.where(_isAacAudio).toList();
     if (aacAudios.isNotEmpty) {
       final fallbackVideos = videos.where(_isH264UpTo720).toList();
@@ -917,13 +931,13 @@ class StreamBundleExtractor {
     }
 
     if (adaptive.isNotEmpty) {
-      for (final p in adaptive.take(2)) {
+      for (final p in adaptive.take(3)) {
         addDraft(p);
       }
       if (muxed18 != null) {
         addDraft(_CandidateDraft(muxed: muxed18, priority: 0));
       }
-      for (final p in adaptive.skip(2)) {
+      for (final p in adaptive.skip(3)) {
         addDraft(p);
       }
       for (final m in otherMuxed) {
