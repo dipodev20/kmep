@@ -210,6 +210,7 @@ class ExtractionOrchestrator {
         .where((id) => !ranked.contains(id))
         .toList();
     final clientOrder = [...ranked, ...fallbackOrder];
+    var visionosFailed = false;
 
     for (var ci = 0; ci < clientOrder.length; ci++) {
       final clientId = clientOrder[ci];
@@ -226,8 +227,11 @@ class ExtractionOrchestrator {
           final client = _clientFor(clientId);
 
           // PO token: нужен requiresPoToken-клиентам (IOS/WEB на части IP).
-          final poToken =
-              clientConfig.requiresPoToken ? await _poToken(videoId) : null;
+          // After VISIONOS returns no streams / bot-check, always enable it
+          // for IOS even if a remote override disabled requiresPoToken.
+          final needsPoToken = clientConfig.requiresPoToken ||
+              (clientId == 'IOS' && visionosFailed);
+          final poToken = needsPoToken ? await _poToken(videoId) : null;
 
           // Watch-мета теперь для ВСЕХ клиентов: visitorData уходит в
           // запрос (X-Goog-Visitor-Id + context.client.visitorData) —
@@ -330,6 +334,14 @@ class ExtractionOrchestrator {
           clientHealth.recordFailure(clientId,
               latency: clientStopwatch.elapsed);
           errors[clientId] = e;
+          if (clientId == 'VISIONOS' &&
+              (e.code == KMEPErrorCode.noStreams ||
+                  e.code == KMEPErrorCode.partial ||
+                  e.code == KMEPErrorCode.botCheck ||
+                  e.code == KMEPErrorCode.http403 ||
+                  e.code == KMEPErrorCode.potFail)) {
+            visionosFailed = true;
+          }
           if (e.code == KMEPErrorCode.botCheck ||
               e.code == KMEPErrorCode.http403 ||
               e.code == KMEPErrorCode.potFail) {

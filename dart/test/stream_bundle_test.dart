@@ -8,17 +8,25 @@ import 'package:test/test.dart';
 void main() {
   ExtractionOrchestrator build({
     required List<String> priority,
-    required Map<String, dynamic> Function(String clientName) player,
+    Map<String, dynamic> Function(String clientName)? player,
     required Future<http.Response> Function(http.Request req) range,
     int parallelClientCount = 3,
     PoTokenProvider? poTokenProvider,
+    WatchPageMetaProvider? metaProvider,
+    Map<String, Map<String, dynamic>> clientOverrides = const {},
+    Map<String, dynamic> Function(
+            String clientName, Map<String, dynamic> body)?
+        playerWithBody,
   }) {
     final mock = MockClient((req) async {
       if (req.method == 'GET') return range(req);
       final body = jsonDecode(req.body) as Map<String, dynamic>;
       final name = body['context']['client']['clientName'] as String;
+      final payload = playerWithBody != null
+          ? playerWithBody(name, body)
+          : player!(name);
       return http.Response(
-        jsonEncode(player(name)),
+        jsonEncode(payload),
         200,
         headers: {'content-type': 'application/json'},
       );
@@ -27,13 +35,14 @@ void main() {
       config: RemoteConfig(
         clientPriority: priority,
         parallelClientCount: parallelClientCount,
+        clientOverrides: clientOverrides,
       ),
       cache: InMemoryCacheManager(),
       streamResolver: StreamResolver(
         jsRuntime: _NoopJs(),
         fetchPlayerJs: (_) async => '(function(g){})(_yt_player);',
       ),
-      watchPageMetaProvider: _Meta(),
+      watchPageMetaProvider: metaProvider ?? _Meta(),
       poTokenProvider: poTokenProvider,
       httpClientFactory: () => mock,
     );
@@ -353,6 +362,165 @@ void main() {
     expect(tokenProvider.calls, greaterThanOrEqualTo(1));
     orchestrator.dispose();
   });
+
+  test('VISIONOS dead Range rotates visitorData and retries fallbacks with PO',
+      () async {
+    var metaFetches = 0;
+    final tokenProvider = _TokenProvider('BG_TOKEN');
+    final iosBodies = <Map<String, dynamic>>[];
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      poTokenProvider: tokenProvider,
+      metaProvider: _VisitingMeta(() {
+        metaFetches++;
+        return metaFetches == 1 ? 'VISITOR_OLD' : 'VISITOR_NEW';
+      }),
+      playerWithBody: (name, body) {
+        final visitor = body['context']['client']['visitorData'] as String?;
+        if (name == 'VISIONOS') {
+          return _response(formats: [
+            _fmt(18, 'https://gv.example/visionos-dead',
+                'video/mp4; codecs="avc1.4, mp4a.4"',
+                height: 360, bitrate: 500000),
+          ]);
+        }
+        if (name == 'IOS') {
+          iosBodies.add(body);
+          if (visitor == 'VISITOR_NEW' &&
+              body['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN') {
+            return _response(formats: [
+              _fmt(18, 'https://gv.example/ios-fresh',
+                  'video/mp4; codecs="avc1.4, mp4a.4"',
+                  height: 360, bitrate: 500000),
+            ]);
+          }
+        }
+        return _response();
+      },
+      range: (req) async {
+        if (req.url.toString().contains('visionos-dead')) {
+          return http.Response('forbidden', 403);
+        }
+        return http.Response.bytes(List.filled(16, 1), 206, headers: {
+          'content-type': 'video/mp4',
+          'accept-ranges': 'bytes',
+          'content-range': 'bytes 0-15/5000000',
+        });
+      },
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.servedBy, 'IOS');
+    expect(bundle.candidates.first.muxed?.url, 'https://gv.example/ios-fresh');
+    expect(metaFetches, greaterThanOrEqualTo(2));
+    expect(tokenProvider.calls, greaterThanOrEqualTo(1));
+    expect(
+      iosBodies.any((b) =>
+          b['context']['client']['visitorData'] == 'VISITOR_NEW' &&
+          b['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN'),
+      isTrue,
+    );
+    orchestrator.dispose();
+  });
+
+  test('IOS without requiresPoToken gets PO automatically after VISIONOS fails',
+      () async {
+    final tokenProvider = _TokenProvider('BG_TOKEN');
+    final iosBodies = <Map<String, dynamic>>[];
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      poTokenProvider: tokenProvider,
+      clientOverrides: const {
+        'IOS': {'requiresPoToken': false},
+      },
+      playerWithBody: (name, body) {
+        if (name == 'VISIONOS') return _response();
+        if (name == 'IOS') {
+          iosBodies.add(body);
+          if (body['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN') {
+            return _response(formats: [
+              _fmt(18, 'https://gv.example/ios',
+                  'video/mp4; codecs="avc1.4, mp4a.4"',
+                  height: 360, bitrate: 500000),
+            ]);
+          }
+        }
+        return _response();
+      },
+      range: (req) async => http.Response.bytes(List.filled(16, 1), 206,
+          headers: {'content-type': 'video/mp4'}),
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.servedBy, 'IOS');
+    expect(tokenProvider.calls, greaterThanOrEqualTo(1));
+    expect(
+      iosBodies.any(
+          (b) => b['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN'),
+      isTrue,
+    );
+    orchestrator.dispose();
+  });
+
+  test('HTTP 200 without Accept-Ranges marks stream suspicious and ranks lower',
+      () async {
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => _response(formats: [
+        _fmt(22, 'https://gv.example/suspicious',
+            'video/mp4; codecs="avc1.640028, mp4a.40.2"',
+            height: 1080, width: 1920, bitrate: 4000000),
+        _fmt(18, 'https://gv.example/clean',
+            'video/mp4; codecs="avc1.4, mp4a.4"',
+            height: 720, width: 1280, bitrate: 2000000),
+      ]),
+      range: (req) async {
+        final range = req.headers['range'] ?? '';
+        if (req.url.toString().contains('suspicious')) {
+          return http.Response.bytes(List.filled(16, 1), 200,
+              headers: {'content-type': 'video/mp4'});
+        }
+        final startEnd = range.replaceFirst('bytes=', '').split('-');
+        final start = int.parse(startEnd[0]);
+        final end = int.parse(startEnd[1]);
+        return http.Response.bytes(List.filled(16, 1), 206, headers: {
+          'content-type': 'video/mp4',
+          'accept-ranges': 'bytes',
+          'content-range': 'bytes $start-$end/5000000',
+          'content-length': '${end - start + 1}',
+        });
+      },
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    final first = bundle.candidates.first;
+    expect(first.muxed?.url, 'https://gv.example/clean');
+    expect(first.muxed?.suspicious, isFalse);
+    for (final c in bundle.candidates.skip(1)) {
+      expect(c.muxed?.url, 'https://gv.example/suspicious');
+      expect(c.muxed?.suspicious, isTrue);
+    }
+    orchestrator.dispose();
+  });
+
+  test('suspicious stream is still returned but flagged when it is the only one',
+      () async {
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => _response(formats: [
+        _fmt(18, 'https://gv.example/only200',
+            'video/mp4; codecs="avc1.4, mp4a.4"',
+            height: 360, bitrate: 500000),
+      ]),
+      range: (req) async => http.Response.bytes(List.filled(16, 1), 200,
+          headers: {'content-type': 'video/mp4'}),
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.candidates.first.muxed?.url, 'https://gv.example/only200');
+    expect(bundle.candidates.first.muxed?.suspicious, isTrue);
+    orchestrator.dispose();
+  });
 }
 
 Map<String, dynamic> _response({
@@ -408,6 +576,18 @@ class _Meta implements WatchPageMetaProvider {
         signatureTimestamp: 20000,
         playerJsUrl: 'https://example/base.js',
         visitorData: 'VISITOR',
+      );
+}
+
+class _VisitingMeta implements WatchPageMetaProvider {
+  final String Function() nextVisitor;
+  _VisitingMeta(this.nextVisitor);
+
+  @override
+  Future<WatchPageMeta?> fetch(String videoId) async => WatchPageMeta(
+        signatureTimestamp: 20000,
+        playerJsUrl: 'https://example/base.js',
+        visitorData: nextVisitor(),
       );
 }
 

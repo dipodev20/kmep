@@ -64,7 +64,7 @@ class RemoteConfig {
   final Map<String, Map<String, dynamic>> clientOverrides;
 
   const RemoteConfig({
-    this.kmepVersion = '0.4.2',
+    this.kmepVersion = '0.4.3',
     this.clientPriority = const ['VISIONOS', 'IOS', 'WEB', 'WEB_SAFARI', 'TV'],
     this.enableEmbeddedYtdlp = true,
     this.backendEndpoint,
@@ -107,7 +107,7 @@ class RemoteConfig {
       featureFlags[name] ?? defaultValue;
 
   factory RemoteConfig.fromJson(Map<String, dynamic> json) => RemoteConfig(
-        kmepVersion: json['kmep_version'] as String? ?? '0.4.2',
+        kmepVersion: json['kmep_version'] as String? ?? '0.4.3',
         clientPriority: (json['client_priority'] as List?)?.cast<String>() ??
             const ['VISIONOS', 'IOS', 'WEB', 'WEB_SAFARI', 'TV'],
         enableEmbeddedYtdlp: json['enable_embedded_ytdlp'] as bool? ?? true,

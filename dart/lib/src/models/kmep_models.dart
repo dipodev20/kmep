@@ -75,6 +75,8 @@ class StreamTrack {
   final bool isMuxed;
   final int? contentLength;
 
+  final bool suspicious;
+
   const StreamTrack({
     required this.url,
     required this.client,
@@ -87,7 +89,23 @@ class StreamTrack {
     this.hasAudio = false,
     this.isMuxed = false,
     this.contentLength,
+    this.suspicious = false,
   });
+
+  StreamTrack copyWith({bool? suspicious}) => StreamTrack(
+        url: url,
+        client: client,
+        itag: itag,
+        mimeType: mimeType,
+        bitrate: bitrate,
+        width: width,
+        height: height,
+        hasVideo: hasVideo,
+        hasAudio: hasAudio,
+        isMuxed: isMuxed,
+        contentLength: contentLength,
+        suspicious: suspicious ?? this.suspicious,
+      );
 
   Map<String, dynamic> toJson() => {
         'url': url,
@@ -101,6 +119,7 @@ class StreamTrack {
         'hasAudio': hasAudio,
         'isMuxed': isMuxed,
         'contentLength': contentLength,
+        'suspicious': suspicious,
       };
 }
 

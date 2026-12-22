@@ -39,6 +39,12 @@ import 'watch_page_meta.dart';
 /// without restarting extraction.
 class StreamBundleExtractor {
   static const Duration _hardTotalBudget = Duration(seconds: 15);
+  static const Duration _fallbackRetryTimeout = Duration(milliseconds: 3500);
+  static const List<String> _fallbackRetryClientIds = [
+    'IOS',
+    'TV',
+    'WEB_SAFARI',
+  ];
 
   final RemoteConfig config;
   final StreamResolver streamResolver;
@@ -152,18 +158,40 @@ class StreamBundleExtractor {
     final perClientTimeout = Duration(milliseconds: config.clientTimeoutMs);
     final errors = <String, String>{};
     final active = <_ClientExtraction>[];
+    final attemptRecords = <String, _ClientExtraction?>{};
     var sessionInvalidated = false;
+    var forceIosPo = false;
+    var iosPoRetried = false;
+
+    Future<void> resetSessionAndRefreshMeta() async {
+      try {
+        await invalidateSessionFor?.call(videoId);
+      } catch (_) {}
+      sessionInvalidated = false;
+      final left = remaining();
+      if (left > Duration.zero && refreshMetaFor != null) {
+        try {
+          meta = await refreshMetaFor!(videoId).timeout(left);
+        } catch (_) {
+          meta = null;
+        }
+      } else {
+        meta = null;
+      }
+    }
 
     Future<List<_ClientExtraction>> runClients(
       List<String> ids,
-      Duration maxTimeout,
-    ) async {
+      Duration maxTimeout, {
+      Set<String> forcePoClients = const {},
+    }) async {
       if (ids.isEmpty) return const [];
       final left = remaining();
       if (left <= Duration.zero) return const [];
       final timeout = left < maxTimeout ? left : maxTimeout;
       final futures = ids.map((id) async {
         final started = Stopwatch()..start();
+        attemptRecords[id] = null;
         try {
           final result = await _extractClient(
             id,
@@ -172,9 +200,12 @@ class StreamBundleExtractor {
             refreshMetaFor: refreshMetaFor,
             hl: hl,
             gl: gl,
+            forcePoToken: forcePoClients.contains(id),
           ).timeout(timeout);
+          attemptRecords[id] = result;
           if (result.tracks.isNotEmpty) {
             health?.recordSuccess(id, started.elapsed);
+            errors.remove(id);
             return result;
           }
           health?.recordFailure(id, latency: started.elapsed);
@@ -205,6 +236,28 @@ class StreamBundleExtractor {
     }
 
     active.addAll(await runClients(initialIds, perClientTimeout));
+
+    if (errors.containsKey('VISIONOS')) {
+      forceIosPo = true;
+      final iosAttempt = attemptRecords['IOS'];
+      if (!iosPoRetried &&
+          iosAttempt != null &&
+          iosAttempt.tracks.isEmpty &&
+          !iosAttempt.usedPoToken) {
+        iosPoRetried = true;
+        final left = remaining();
+        if (left > Duration.zero) {
+          final timeout = left < perClientTimeout ? left : perClientTimeout;
+          final retried = await runClients(
+            const ['IOS'],
+            timeout,
+            forcePoClients: const {'IOS'},
+          );
+          active.addAll(retried);
+        }
+      }
+    }
+
     if (remaining() <= Duration.zero) {
       throw KMEPException(
         KMEPErrorCode.timeout,
@@ -213,6 +266,7 @@ class StreamBundleExtractor {
     }
 
     var restFetched = false;
+    final resetAttemptedClients = <String>{};
     Future<void> fetchRest() async {
       if (restFetched || restIds.isEmpty) return;
       restFetched = true;
@@ -225,14 +279,46 @@ class StreamBundleExtractor {
         }
         sessionInvalidated = false;
       }
+      final ids = restIds
+          .where((id) => !resetAttemptedClients.contains(id))
+          .toList();
+      if (ids.isEmpty) return;
       final left = remaining();
       if (left <= Duration.zero) return;
       final timeout = left < perClientTimeout ? left : perClientTimeout;
-      active.addAll(await runClients(restIds, timeout));
+      active.addAll(await runClients(
+        ids,
+        timeout,
+        forcePoClients: forceIosPo ? const {'IOS'} : const {},
+      ));
+    }
+
+    var fallbackResetRetried = false;
+    bool visionosReturnedStream() =>
+        active.any((r) => r.clientId == 'VISIONOS' && r.tracks.isNotEmpty);
+
+    List<StreamBundleCandidate> orderValid(
+        List<StreamBundleCandidate> valid) {
+      final ordered = [...valid]..sort((a, b) {
+          final sa = _candidateSuspicious(a) ? 1 : 0;
+          final sb = _candidateSuspicious(b) ? 1 : 0;
+          if (sa != sb) return sa - sb;
+          return a.priority.compareTo(b.priority);
+        });
+      var priority = 1;
+      return [
+        for (final c in ordered)
+          StreamBundleCandidate(
+            muxed: c.muxed,
+            video: c.video,
+            audio: c.audio,
+            priority: priority++,
+          ),
+      ];
     }
 
     try {
-      for (var round = 0; round < 2; round++) {
+      for (var round = 0; round < 6; round++) {
         if (remaining() <= Duration.zero) {
           throw KMEPException(
             KMEPErrorCode.timeout,
@@ -313,10 +399,11 @@ class StreamBundleExtractor {
               final candidate = outcome?.candidate;
               if (candidate != null) valid.add(candidate);
             }
-            if (valid.isNotEmpty) {
+            final ordered = orderValid(valid);
+            if (ordered.isNotEmpty) {
               return await _finalize(
                 videoId,
-                valid,
+                ordered,
                 active,
                 errors,
                 meta: meta,
@@ -331,11 +418,12 @@ class StreamBundleExtractor {
               final candidate = outcome?.candidate;
               if (candidate != null) valid.add(candidate);
             }
-            if (valid.isNotEmpty) {
+            final ordered = orderValid(valid);
+            if (ordered.isNotEmpty) {
               checker.close();
               return await _finalize(
                 videoId,
-                valid,
+                ordered,
                 active,
                 errors,
                 meta: meta,
@@ -360,6 +448,25 @@ class StreamBundleExtractor {
           }
         }
         if (restarted) continue;
+
+        if (!fallbackResetRetried && visionosReturnedStream()) {
+          fallbackResetRetried = true;
+          await resetSessionAndRefreshMeta();
+          if (remaining() > Duration.zero) {
+            final left = remaining();
+            final timeout =
+                left < _fallbackRetryTimeout ? left : _fallbackRetryTimeout;
+            resetAttemptedClients.addAll(_fallbackRetryClientIds);
+            active.clear();
+            final retried = await runClients(
+              _fallbackRetryClientIds,
+              timeout,
+              forcePoClients: const {'IOS'},
+            );
+            active.addAll(retried);
+          }
+          continue;
+        }
 
         if (!restFetched && restIds.isNotEmpty) {
           await fetchRest();
@@ -528,6 +635,7 @@ class StreamBundleExtractor {
     Future<WatchPageMeta?> Function(String videoId)? refreshMetaFor,
     required String hl,
     required String gl,
+    bool forcePoToken = false,
   }) async {
     final clientConfig = ClientRegistry.resolved(
       clientId,
@@ -536,7 +644,7 @@ class StreamBundleExtractor {
     final client = clientFor(clientId);
 
     String? poToken;
-    if (clientConfig.requiresPoToken) {
+    if (clientConfig.requiresPoToken || forcePoToken) {
       try {
         poToken = await poTokenFor(videoId);
       } catch (_) {
@@ -621,6 +729,7 @@ class StreamBundleExtractor {
       raw: raw,
       thumbnailUrl: thumbnailUrlFromInnerTubeResponse(raw),
       authorAvatarUrl: authorAvatarUrlFromInnerTubeResponse(raw),
+      usedPoToken: poToken != null && poToken.isNotEmpty,
     );
   }
 
@@ -828,10 +937,10 @@ class StreamBundleExtractor {
     }
 
     if (draft.muxed != null) {
-      final ok = await checker.check(draft.muxed!.track, visitorData);
-      return ok
-          ? _CandidateOutcome(candidate: draft.candidate)
-          : const _CandidateOutcome();
+      final result = await checker.check(draft.muxed!.track, visitorData);
+      if (!result.ok) return const _CandidateOutcome();
+      if (result.suspicious) draft.muxed!.suspicious = true;
+      return _CandidateOutcome(candidate: draft.candidate);
     }
 
     if (draft.video == null || draft.audio == null) {
@@ -845,8 +954,10 @@ class StreamBundleExtractor {
       checker.check(video.track, visitorData),
       checker.check(audio.track, visitorData),
     ]);
-    var videoOk = checks[0];
-    var audioOk = checks[1];
+    var videoOk = checks[0].ok;
+    var audioOk = checks[1].ok;
+    if (videoOk && checks[0].suspicious) video.suspicious = true;
+    if (audioOk && checks[1].suspicious) audio.suspicious = true;
 
     if (videoOk && audioOk) {
       return _CandidateOutcome(candidate: draft.candidate);
@@ -886,8 +997,8 @@ class StreamBundleExtractor {
     if (videoOk && audioOk) {
       return _CandidateOutcome(
         candidate: StreamBundleCandidate(
-          video: video.track,
-          audio: audio.track,
+          video: video.markedTrack,
+          audio: audio.markedTrack,
           priority: draft.priority,
         ),
       );
@@ -920,6 +1031,9 @@ class StreamBundleExtractor {
     ];
 
     pool.sort((a, b) {
+      final suspA = a.suspicious ? 1 : 0;
+      final suspB = b.suspicious ? 1 : 0;
+      if (suspA != suspB) return suspA - suspB;
       final sameA = a.track.client == counterpart.track.client ? 0 : 1;
       final sameB = b.track.client == counterpart.track.client ? 0 : 1;
       if (sameA != sameB) return sameA - sameB;
@@ -936,7 +1050,10 @@ class StreamBundleExtractor {
         for (final alt in batch) checker.check(alt.track, visitorData),
       ]);
       for (var i = 0; i < batch.length; i++) {
-        if (results[i]) return batch[i];
+        if (results[i].ok) {
+          if (results[i].suspicious) batch[i].suspicious = true;
+          return batch[i];
+        }
       }
     }
     return null;
@@ -958,6 +1075,11 @@ class StreamBundleExtractor {
     }
     return true;
   }
+
+  static bool _candidateSuspicious(StreamBundleCandidate c) =>
+      (c.muxed?.suspicious ?? false) ||
+      (c.video?.suspicious ?? false) ||
+      (c.audio?.suspicious ?? false);
 
   static int _compareMuxed(_TrackRef a, _TrackRef b) {
     var c = _cmpNullableDesc(a.track.height, b.track.height);
@@ -1073,6 +1195,7 @@ class _ClientExtraction {
   final Map<String, dynamic> raw;
   final String thumbnailUrl;
   final String authorAvatarUrl;
+  final bool usedPoToken;
 
   const _ClientExtraction({
     required this.clientId,
@@ -1081,6 +1204,7 @@ class _ClientExtraction {
     required this.raw,
     this.thumbnailUrl = '',
     this.authorAvatarUrl = '',
+    this.usedPoToken = false,
   });
 }
 
@@ -1088,12 +1212,16 @@ class _TrackRef {
   final StreamTrack track;
   final int durationSeconds;
   final int? approxDurationMs;
+  bool suspicious = false;
 
-  const _TrackRef(
+  _TrackRef(
     this.track, {
     required this.durationSeconds,
     this.approxDurationMs,
   });
+
+  StreamTrack get markedTrack =>
+      suspicious && !track.suspicious ? track.copyWith(suspicious: true) : track;
 }
 
 class _CandidateDraft {
@@ -1110,9 +1238,9 @@ class _CandidateDraft {
   });
 
   StreamBundleCandidate get candidate => StreamBundleCandidate(
-        muxed: muxed?.track,
-        video: video?.track,
-        audio: audio?.track,
+        muxed: muxed?.markedTrack,
+        video: video?.markedTrack,
+        audio: audio?.markedTrack,
         priority: priority,
       );
 
@@ -1161,6 +1289,16 @@ class _ActiveRange {
   }
 }
 
+class _RangeResult {
+  final bool ok;
+  final bool suspicious;
+
+  const _RangeResult({required this.ok, this.suspicious = false});
+
+  static const fail = _RangeResult(ok: false);
+  static const clean = _RangeResult(ok: true);
+}
+
 class _RangeChecker {
   static const int maxConcurrent = 4;
 
@@ -1168,7 +1306,7 @@ class _RangeChecker {
   final http.Client _client;
   final bool _ownsClient;
   final Duration timeout;
-  final Map<String, Future<bool>> _cache = {};
+  final Map<String, Future<_RangeResult>> _cache = {};
   final Set<_ActiveRange> _active = {};
   final Queue<Completer<void>> _waiters = Queue<Completer<void>>();
   int _running = 0;
@@ -1179,17 +1317,17 @@ class _RangeChecker {
       : _ownsClient = factory == null,
         _client = factory != null ? factory() : http.Client();
 
-  Future<bool> check(StreamTrack track, String? visitorData) {
-    if (_closed) return Future.value(false);
-    final key = '${track.client}|${track.url}';
+  Future<_RangeResult> check(StreamTrack track, String? visitorData) {
+    if (_closed) return Future.value(_RangeResult.fail);
+    final key = '${track.client}|${track.url}|${visitorData ?? ''}';
     return _cache.putIfAbsent(key, () => _runQueued(track, visitorData, key));
   }
 
-  Future<bool> _runQueued(
+  Future<_RangeResult> _runQueued(
       StreamTrack track, String? visitorData, String key) async {
     final generation = _generation;
     final acquired = await _acquire(generation);
-    if (!acquired) return false;
+    if (!acquired) return _RangeResult.fail;
     try {
       final handle = _ActiveRange(key);
       _active.add(handle);
@@ -1224,13 +1362,13 @@ class _RangeChecker {
     }
   }
 
-  Future<bool> _doCheck(
+  Future<_RangeResult> _doCheck(
       StreamTrack track, String? visitorData, _ActiveRange handle) async {
     final uri = Uri.tryParse(track.url);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         uri.host.isEmpty) {
-      return false;
+      return _RangeResult.fail;
     }
     final cfg = ClientRegistry.resolved(
       track.client,
@@ -1238,47 +1376,58 @@ class _RangeChecker {
     );
 
     // First MiB: catches streams that reject/redirect/403 on a 1 MiB range.
-    final firstOk = await _probeRange(
+    final first = await _probeRange(
       uri,
       cfg,
       visitorData,
       handle,
       rangeHeader: 'bytes=0-1048575',
+      rangeStart: 0,
+      rangeEnd: 1048575,
       validatePrefix: true,
       allow416: false,
     );
-    if (!firstOk) return false;
+    if (!first.ok) return _RangeResult.fail;
 
     final mime = track.mimeType.toLowerCase();
     final lowerUrl = track.url.toLowerCase();
     final isHls = mime.contains('mpegurl') ||
         lowerUrl.contains('.m3u8') ||
         lowerUrl.contains('m3u8');
-    if (isHls) return true;
+    if (isHls) return first;
 
     // Second MiB: catches streams (ANDROID_VR) that serve ~1 MiB then 403.
     // Skip only when metadata proves the file is <= 1 MiB.
     final knownSize = track.contentLength;
     if (knownSize != null && knownSize > 0 && knownSize <= 1048576) {
-      return true;
+      return first;
     }
-    return _probeRange(
+    final second = await _probeRange(
       uri,
       cfg,
       visitorData,
       handle,
       rangeHeader: 'bytes=1048576-1049599',
+      rangeStart: 1048576,
+      rangeEnd: 1049599,
       validatePrefix: false,
       allow416: true,
     );
+    if (!second.ok) return _RangeResult.fail;
+    return _RangeResult(
+      ok: true,
+      suspicious: first.suspicious || second.suspicious,
+    );
   }
 
-  Future<bool> _probeRange(
+  Future<_RangeResult> _probeRange(
     Uri uri,
     InnerTubeClientConfig cfg,
     String? visitorData,
     _ActiveRange handle, {
     required String rangeHeader,
+    required int rangeStart,
+    required int rangeEnd,
     required bool validatePrefix,
     required bool allow416,
   }) async {
@@ -1313,9 +1462,9 @@ class _RangeChecker {
       });
     } catch (_) {
       handle.cancel();
-      return false;
+      return _RangeResult.fail;
     }
-    if (result is! http.StreamedResponse) return false;
+    if (result is! http.StreamedResponse) return _RangeResult.fail;
     final resp = result;
 
     try {
@@ -1324,46 +1473,89 @@ class _RangeChecker {
           : resp.request?.url;
       if (finalUri != null && _isConsent(finalUri.toString())) {
         await _discard(resp);
-        return false;
+        return _RangeResult.fail;
       }
       if (allow416 && resp.statusCode == 416) {
         await _discard(resp);
-        return true;
+        return _RangeResult.clean;
       }
       if (resp.statusCode == 403) {
         await _discard(resp);
-        return false;
+        return _RangeResult.fail;
       }
       if (resp.statusCode != 200 && resp.statusCode != 206) {
         await _discard(resp);
-        return false;
+        return _RangeResult.fail;
       }
       final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
       if (contentType.contains('text/html') ||
           contentType.contains('application/xhtml')) {
         await _discard(resp);
-        return false;
+        return _RangeResult.fail;
       }
       final location = resp.headers['location'];
       if (location != null && _isConsent(location)) {
         await _discard(resp);
-        return false;
+        return _RangeResult.fail;
+      }
+
+      var suspicious = false;
+      final expectedLength = rangeEnd - rangeStart + 1;
+      final acceptRanges =
+          (resp.headers['accept-ranges'] ?? '').toLowerCase();
+      final contentRange = resp.headers['content-range'];
+      final contentLength = resp.headers['content-length'];
+
+      if (resp.statusCode == 200) {
+        if (!acceptRanges.contains('bytes')) suspicious = true;
+      } else {
+        if (contentRange != null && contentRange.isNotEmpty) {
+          final cr = RegExp(r'bytes\s+(\d+)-(\d+)/(\d+|\*)',
+                  caseSensitive: false)
+              .firstMatch(contentRange);
+          if (cr == null) {
+            await _discard(resp);
+            return _RangeResult.fail;
+          }
+          final start = int.tryParse(cr.group(1)!);
+          final end = int.tryParse(cr.group(2)!);
+          if (start == null ||
+              end == null ||
+              start != rangeStart ||
+              end < start ||
+              end > rangeEnd) {
+            await _discard(resp);
+            return _RangeResult.fail;
+          }
+        }
+      }
+
+      if (contentLength != null && contentLength.isNotEmpty) {
+        final length = int.tryParse(contentLength.trim());
+        if (length == null || length < 0) {
+          await _discard(resp);
+          return _RangeResult.fail;
+        }
+        if (resp.statusCode == 206 && length > expectedLength) {
+          await _discard(resp);
+          return _RangeResult.fail;
+        }
       }
 
       final prefix = await _readPrefix(resp, handle);
-      if (handle.isCancelled) return false;
+      if (handle.isCancelled) return _RangeResult.fail;
       if (validatePrefix && prefix != null) {
         final lower = prefix.trimLeft().toLowerCase();
         if (lower.startsWith('<') ||
             lower.contains('<!doctype html') ||
             lower.contains('<html') ||
             _isConsent(lower)) {
-          return false;
+          return _RangeResult.fail;
         }
       }
-      return true;
+      return _RangeResult(ok: true, suspicious: suspicious);
     } catch (_) {
-      return false;
+      return _RangeResult.fail;
     }
   }
 
