@@ -1,0 +1,43 @@
+{
+  "kmep_version": "0.4.0",
+  "client_priority": [
+    "VISIONOS",
+    "ANDROID_VR",
+    "WEB",
+    "IOS",
+    "WEB_SAFARI",
+    "TV"
+  ],
+  "fallback_no_pot_clients": [
+    "ANDROID_VR",
+    "IOS",
+    "TV"
+  ],
+  "parallel_client_count": 3,
+  "client_timeout_ms": 5000,
+  "total_budget_ms": 18000,
+  "range_timeout_ms": 4000,
+  "target_min_height": 1080,
+  "max_retries_per_client": 2,
+  "circuit_breaker_threshold": 3,
+  "circuit_breaker_cooldown_ms": 420000,
+  "bundle_cache_ttl_minutes": 45,
+  "metadata_cache_ttl_minutes": 60,
+  "search_cache_ttl_minutes": 10,
+  "comments_cache_ttl_minutes": 5,
+  "negative_cache_ttl_seconds": 45,
+  "cache_max_entries": 256,
+  "feature_flags": {
+    "related_videos": true,
+    "download_links": true,
+    "range_validation": true,
+    "parallel_race": true,
+    "cache_bundles": true,
+    "cache_metadata": true,
+    "cache_search": true,
+    "cache_comments": true,
+    "circuit_breaker": true,
+    "player_js_retry": true
+  },
+  "client_overrides": {}
+}

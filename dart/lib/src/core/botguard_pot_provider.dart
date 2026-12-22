@@ -104,6 +104,16 @@ class BotGuardJsPoTokenProvider implements PoTokenProvider {
   final Map<String, String> _tokenCache = {};
   Future<String?>? _singleFlight;
 
+  /// Drops cached PO tokens and the BotGuard session (used on bot-check
+  /// so the next attempt mints a fresh token for fresh visitorData).
+  void clearSession() {
+    _tokenCache.clear();
+    _sessionAt = null;
+    _sessionTtlSecs = null;
+    _integrityToken = null;
+    _singleFlight = null;
+  }
+
   @override
   Future<String?> tokenFor(String videoId) {
     final prev = _singleFlight;

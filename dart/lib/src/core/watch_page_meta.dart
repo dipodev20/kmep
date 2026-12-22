@@ -128,6 +128,10 @@ class CachedWatchPageMetaProvider implements WatchPageMetaProvider {
 
   /// Drops all cached entries (e.g. on a "hard refresh" action).
   void clear() => _cache.clear();
+
+  /// Drops just one video's metadata (used to rotate visitorData after
+  /// bot-check/403).
+  void invalidate(String videoId) => _cache.remove(videoId);
 }
 
 class _CachedMeta {

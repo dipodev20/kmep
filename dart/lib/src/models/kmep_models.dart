@@ -30,6 +30,7 @@ class KMEPStream {
   final int? bitrate;
   final String mimeType;
   final bool isLive;
+  final int? contentLength;
 
   const KMEPStream({
     required this.url,
@@ -42,6 +43,7 @@ class KMEPStream {
     this.height,
     this.bitrate,
     this.isLive = false,
+    this.contentLength,
   });
 
   Map<String, dynamic> toJson() => {
@@ -55,7 +57,106 @@ class KMEPStream {
         'bitrate': bitrate,
         'mimeType': mimeType,
         'isLive': isLive,
+        'contentLength': contentLength,
       };
+}
+
+/// One resolved media track from a specific InnerTube client.
+class StreamTrack {
+  final String url;
+  final String client;
+  final int itag;
+  final String mimeType;
+  final int? bitrate;
+  final int? width;
+  final int? height;
+  final bool hasVideo;
+  final bool hasAudio;
+  final bool isMuxed;
+  final int? contentLength;
+
+  const StreamTrack({
+    required this.url,
+    required this.client,
+    required this.itag,
+    required this.mimeType,
+    this.bitrate,
+    this.width,
+    this.height,
+    this.hasVideo = false,
+    this.hasAudio = false,
+    this.isMuxed = false,
+    this.contentLength,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        'client': client,
+        'itag': itag,
+        'mimeType': mimeType,
+        'bitrate': bitrate,
+        'width': width,
+        'height': height,
+        'hasVideo': hasVideo,
+        'hasAudio': hasAudio,
+        'isMuxed': isMuxed,
+        'contentLength': contentLength,
+      };
+}
+
+/// A playable bundle candidate: either one muxed stream or a matching
+/// video-only + audio-only pair. Lower [priority] means more preferred.
+class StreamBundleCandidate {
+  final StreamTrack? muxed;
+  final StreamTrack? video;
+  final StreamTrack? audio;
+  final int priority;
+
+  const StreamBundleCandidate({
+    this.muxed,
+    this.video,
+    this.audio,
+    this.priority = 0,
+  });
+
+  bool get isComplete => muxed != null || (video != null && audio != null);
+
+  Map<String, dynamic> toJson() => {
+        'muxed': muxed?.toJson(),
+        'video': video?.toJson(),
+        'audio': audio?.toJson(),
+        'priority': priority,
+      };
+}
+
+/// Aggregated result of the parallel multi-client extraction pipeline.
+class StreamBundle {
+  final String videoId;
+  final String title;
+  final String channelName;
+  final int duration;
+  final bool isLive;
+  final List<StreamBundleCandidate> candidates;
+  final Map<String, dynamic> metadata;
+
+  /// Primary client that served the best playable candidate (muxed or
+  /// video track). See [metadata] for the full list of responding clients.
+  final String? servedBy;
+
+  const StreamBundle({
+    required this.videoId,
+    required this.title,
+    required this.channelName,
+    required this.duration,
+    required this.isLive,
+    required this.candidates,
+    required this.metadata,
+    this.servedBy,
+  });
+
+  Duration get durationAsDuration => Duration(seconds: duration);
+  StreamBundleCandidate? get best =>
+      candidates.isEmpty ? null : candidates.first;
 }
 
 class VideoInfo {
@@ -283,6 +384,42 @@ enum KMEPErrorCode {
   networkError,
   parseError,
   playlistUnavailable,
+  botCheck,
+  noStreams,
+  geo,
+  age,
+  timeout,
+  http403,
+  jsError,
+  unknown,
+}
+
+extension KMEPErrorCodeReason on KMEPErrorCode {
+  /// Stable upper-case reason code for logs/diagnostics.
+  String get reasonCode => switch (this) {
+        KMEPErrorCode.ok => 'OK',
+        KMEPErrorCode.partial => 'PARTIAL',
+        KMEPErrorCode.nsigFail => 'JS_ERROR',
+        KMEPErrorCode.poRequired => 'PO_REQUIRED',
+        KMEPErrorCode.potFail => 'POT_FAIL',
+        KMEPErrorCode.sabrOnly => 'NO_STREAMS',
+        KMEPErrorCode.unavailable => 'UNAVAILABLE',
+        KMEPErrorCode.channelUnavailable => 'CHANNEL_UNAVAILABLE',
+        KMEPErrorCode.commentsUnavailable => 'COMMENTS_UNAVAILABLE',
+        KMEPErrorCode.searchUnavailable => 'SEARCH_UNAVAILABLE',
+        KMEPErrorCode.rateLimited => 'RATE_LIMITED',
+        KMEPErrorCode.networkError => 'NETWORK_ERROR',
+        KMEPErrorCode.parseError => 'PARSE_ERROR',
+        KMEPErrorCode.playlistUnavailable => 'PLAYLIST_UNAVAILABLE',
+        KMEPErrorCode.botCheck => 'BOT_CHECK',
+        KMEPErrorCode.noStreams => 'NO_STREAMS',
+        KMEPErrorCode.geo => 'GEO',
+        KMEPErrorCode.age => 'AGE',
+        KMEPErrorCode.timeout => 'TIMEOUT',
+        KMEPErrorCode.http403 => 'HTTP_403',
+        KMEPErrorCode.jsError => 'JS_ERROR',
+        KMEPErrorCode.unknown => 'UNKNOWN',
+      };
 }
 
 class KMEPException implements Exception {
@@ -295,4 +432,29 @@ class KMEPException implements Exception {
 
   @override
   String toString() => 'KMEPException($code, client=$clientId): $message';
+}
+
+
+/// Direct playable download links derived from a [StreamBundle]: either
+/// a muxed URL, or separate best video-only / audio-only URLs.
+class DownloadLinks {
+  final String videoId;
+  final StreamTrack? muxed;
+  final StreamTrack? video;
+  final StreamTrack? audio;
+  final StreamBundle bundle;
+
+  const DownloadLinks({
+    required this.videoId,
+    required this.bundle,
+    this.muxed,
+    this.video,
+    this.audio,
+  });
+
+  String? get muxedUrl => muxed?.url;
+  String? get videoUrl => video?.url;
+  String? get audioUrl => audio?.url;
+  bool get hasVideo => video != null || muxed != null;
+  bool get hasAudio => audio != null || (muxed?.hasAudio ?? false);
 }

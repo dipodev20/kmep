@@ -18,7 +18,7 @@ import '../clients/client_configs.dart';
 import '../clients/innertube_client.dart';
 import '../core/avatar_url.dart';
 import '../models/kmep_models.dart';
-import '../search/search_client.dart' show runsText;
+import '../search/search_client.dart' show parseRelatedVideos, runsText;
 
 /// InnerTube `browse` params for channel tab selectors (protobuf,
 /// base64) — the same ones YouTube's own tab chips send. Sorted by
@@ -152,6 +152,22 @@ class ChannelClient {
       }
     });
     return PlaylistVideosPage(videos: videos, continuation: nextToken);
+  }
+
+  /// Related videos / recommendations for [videoId] from the watch-next
+  /// endpoint. Pass the returned [SearchResultPage.continuation] to fetch
+  /// the next page.
+  Future<SearchResultPage> getRelatedVideos(
+    String videoId, {
+    String? continuation,
+  }) async {
+    final resp = await _client.fetchNext(
+      videoId,
+      continuation: continuation,
+      hl: _hl,
+      gl: _gl,
+    );
+    return parseRelatedVideos(resp);
   }
 
   void close() => _client.close();

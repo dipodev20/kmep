@@ -35,6 +35,10 @@ export 'src/models/kmep_models.dart'
     show
         VideoInfo,
         KMEPStream,
+        StreamTrack,
+        StreamBundleCandidate,
+        StreamBundle,
+        DownloadLinks,
         VideoSearchResult,
         SearchResultPage,
         ChannelInfo,
@@ -44,11 +48,12 @@ export 'src/models/kmep_models.dart'
         CommentInfo,
         CommentsPage,
         KMEPErrorCode,
+        KMEPErrorCodeReason,
         KMEPException;
 
 // ---- Search / shorts feed -------------------------------------------------
 export 'src/search/search_client.dart'
-    show SearchClient, ShortsFeedPage, kShortsSearchParams;
+    show SearchClient, ShortsFeedPage, kShortsSearchParams, parseRelatedVideos;
 
 // ---- Channels / playlists -------------------------------------------------
 export 'src/channel/channel_client.dart'
@@ -82,6 +87,9 @@ export 'src/core/watch_page_meta.dart'
         CachedWatchPageMetaProvider,
         WatchPageMeta;
 export 'src/core/cache_manager.dart' show CacheManager, InMemoryCacheManager;
+export 'src/core/cache_store.dart' show LruTtlCache, ExtractionCache;
+export 'src/core/client_health.dart'
+    show ClientHealthTracker, ClientHealthSnapshot;
 export 'src/runtimes/process_js_runtime.dart' show NodeProcessJsRuntime;
 
 // ---- Configuration ---------------------------------------------------------

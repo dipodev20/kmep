@@ -71,9 +71,11 @@ class Kmep {
     CacheManager? cache,
     PoTokenProvider? poTokenProvider,
     WatchPageMetaProvider? watchPageMetaProvider,
+    InnerTubeHttpClientFactory? httpClientFactory,
   }) {
     final metaProvider = CachedWatchPageMetaProvider(
       watchPageMetaProvider ?? HttpWatchPageMetaProvider(),
+      ttl: Duration(minutes: config.metadataCacheTtlMinutes),
     );
     final orchestrator = ExtractionOrchestrator(
       config: config,
@@ -82,6 +84,7 @@ class Kmep {
       streamResolver:
           StreamResolver(jsRuntime: jsRuntime, fetchPlayerJs: fetchText),
       watchPageMetaProvider: metaProvider,
+      httpClientFactory: httpClientFactory,
     );
     return Kmep._(orchestrator, poTokenProvider, hl, gl);
   }
@@ -106,9 +109,12 @@ class Kmep {
     String gl = 'US',
     RemoteConfig config = const RemoteConfig(),
     CacheManager? cache,
+    InnerTubeHttpClientFactory? httpClientFactory,
   }) {
-    final metaProvider =
-        CachedWatchPageMetaProvider(HttpWatchPageMetaProvider());
+    final metaProvider = CachedWatchPageMetaProvider(
+      HttpWatchPageMetaProvider(),
+      ttl: Duration(minutes: config.metadataCacheTtlMinutes),
+    );
     final poTokenProvider = BotGuardJsPoTokenProvider(
       jsRuntime: potJsRuntime,
       fetchText: fetchText,
@@ -124,6 +130,7 @@ class Kmep {
       cache: cache,
       poTokenProvider: poTokenProvider,
       watchPageMetaProvider: metaProvider,
+      httpClientFactory: httpClientFactory,
     );
   }
 
@@ -133,84 +140,307 @@ class Kmep {
   Future<VideoInfo> getVideo(String videoId) =>
       _orchestrator.fetchVideo(videoId, hl: hl, gl: gl);
 
-  /// Regular YouTube search. Does not require the JS runtime or PO
-  /// token machinery — it's a plain InnerTube call.
-  Future<SearchResultPage> search(String query, {String? continuation}) {
-    final client = SearchClient(hl: hl, gl: gl);
-    return client
-        .search(query, continuation: continuation)
-        .whenComplete(client.close);
+  /// Background warmup for app start: prefetches visitorData/watch meta,
+  /// bootstraps player.js into the session cache and pre-mints a PO token
+  /// when a provider is configured. Never throws.
+  Future<void> warmup({String videoId = 'dQw4w9WgXcQ'}) =>
+      _orchestrator.warmup(videoId: videoId);
+
+  /// New parallel extraction pipeline: queries top-priority InnerTube
+  /// clients concurrently, aggregates muxed/adaptive tracks, and (when
+  /// [validateRange] is true) probes each candidate with a short
+  /// `Range: bytes=0-1023` request. Dead tracks of a video+audio pair are
+  /// replaced from another client without restarting extraction.
+  Future<StreamBundle> getPlayableStreams(
+    String videoId, {
+    bool validateRange = true,
+  }) =>
+      _orchestrator.fetchStreamBundle(
+        videoId,
+        validateRange: validateRange,
+        hl: hl,
+        gl: gl,
+      );
+
+  RemoteConfig get _config => _orchestrator.config;
+
+  Future<T> _cached<T>(
+    String key,
+    Future<T> Function() loader, {
+    required Duration ttl,
+    required bool enabled,
+  }) {
+    if (!enabled) return loader();
+    return _orchestrator.resultCache.memo(key, loader, ttl: ttl);
   }
 
-  /// One page of a Shorts-only feed for [query].
+  /// Regular YouTube search. Supports pagination with [continuation].
+  Future<SearchResultPage> search(String query, {String? continuation}) {
+    final cfg = _config;
+    return _cached(
+      'search:$hl:$gl:$query:${continuation ?? ''}',
+      () {
+        final client = SearchClient(hl: hl, gl: gl);
+        return client
+            .search(query, continuation: continuation)
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.searchCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_search'),
+    );
+  }
+
+  /// One page of a Shorts-only feed for [query]. Supports [continuation].
   Future<ShortsFeedPage> shortsFeed(
       {required String query, String? continuation}) {
-    final client = SearchClient(hl: hl, gl: gl);
-    return client
-        .shortsFeed(query: query, continuation: continuation)
-        .whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'shorts:$hl:$gl:$query:${continuation ?? ''}',
+      () {
+        final client = SearchClient(hl: hl, gl: gl);
+        return client
+            .shortsFeed(query: query, continuation: continuation)
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.searchCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_search'),
+    );
   }
 
   /// Full channel metadata (title, handle, avatar, banner, subscriber /
   /// video counts, description, social links, available tabs).
-  /// Accepts a `UC...` id or an `@handle`. No JS runtime or PO token
-  /// needed — plain InnerTube `/browse`.
   Future<ChannelInfo> getChannel(String channelId) {
-    final client = ChannelClient(hl: hl, gl: gl);
-    return client.getChannel(channelId).whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'channel:$hl:$gl:$channelId',
+      () {
+        final client = ChannelClient(hl: hl, gl: gl);
+        return client.getChannel(channelId).whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.metadataCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_metadata'),
+    );
   }
 
-  /// One page of a channel's Videos tab (newest first by default; see
-  /// [ChannelClient] for other sort params). [continuation] paginates.
+  /// One page of a channel's Videos tab. Supports [continuation].
   Future<ChannelVideosPage> getChannelVideos(
     String channelId, {
     String? continuation,
     String params = kChannelVideosTabNewest,
   }) {
-    final client = ChannelClient(hl: hl, gl: gl);
-    return client
-        .getChannelVideos(channelId, continuation: continuation, params: params)
-        .whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'channel_videos:$hl:$gl:$channelId:$params:${continuation ?? ''}',
+      () {
+        final client = ChannelClient(hl: hl, gl: gl);
+        return client
+            .getChannelVideos(
+              channelId,
+              continuation: continuation,
+              params: params,
+            )
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.metadataCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_metadata'),
+    );
   }
 
-  /// A playlist's metadata plus its first page of videos. [playlistId]
-  /// can be a bare `PL...` id or a full watch URL with `list=`.
+  /// A playlist's metadata plus its first page of videos.
   Future<PlaylistInfo> getPlaylist(String playlistId) {
-    final client = ChannelClient(hl: hl, gl: gl);
-    return client.getPlaylist(playlistId).whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'playlist:$hl:$gl:$playlistId',
+      () {
+        final client = ChannelClient(hl: hl, gl: gl);
+        return client.getPlaylist(playlistId).whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.metadataCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_metadata'),
+    );
   }
 
-  /// Next page of a playlist's videos (continuation from [getPlaylist]
-  /// or a previous call to this).
+  /// Next page of a playlist's videos.
   Future<PlaylistVideosPage> getPlaylistVideos(
       String playlistId, String continuation) {
-    final client = ChannelClient(hl: hl, gl: gl);
-    return client
-        .getPlaylistVideos(playlistId, continuation)
-        .whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'playlist_videos:$hl:$gl:$playlistId:$continuation',
+      () {
+        final client = ChannelClient(hl: hl, gl: gl);
+        return client
+            .getPlaylistVideos(playlistId, continuation)
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.metadataCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_metadata'),
+    );
   }
 
-  /// First page of comments for a video. [sort] picks "top" (default)
-  /// or "newest" ordering. No JS runtime or PO token needed.
+  /// Related videos / recommendations for [videoId], with pagination.
+  Future<SearchResultPage> getRelatedVideos(
+    String videoId, {
+    String? continuation,
+  }) {
+    final cfg = _config;
+    return _cached(
+      'related:$hl:$gl:$videoId:${continuation ?? ''}',
+      () {
+        final client = ChannelClient(hl: hl, gl: gl);
+        return client
+            .getRelatedVideos(videoId, continuation: continuation)
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.metadataCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_metadata') &&
+          cfg.featureEnabled('related_videos'),
+    );
+  }
+
+  /// Alias for [getRelatedVideos].
+  Future<SearchResultPage> getRecommendations(
+    String videoId, {
+    String? continuation,
+  }) =>
+      getRelatedVideos(videoId, continuation: continuation);
+
+  /// Alias for [getRelatedVideos].
+  Future<SearchResultPage> getRelated(
+    String videoId, {
+    String? continuation,
+  }) =>
+      getRelatedVideos(videoId, continuation: continuation);
+
+  /// First page of comments for a video (top/newest), supports pagination
+  /// via [getCommentsByContinuation].
   Future<CommentsPage> getComments(String videoId,
       {CommentSort sort = CommentSort.top}) {
-    final client = CommentClient(hl: hl, gl: gl);
-    return client.getComments(videoId, sort: sort).whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'comments:$hl:$gl:$videoId:${sort.name}',
+      () {
+        final client = CommentClient(hl: hl, gl: gl);
+        return client
+            .getComments(videoId, sort: sort)
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.commentsCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_comments'),
+    );
   }
 
   /// Next page of comments (continuation from a previous [CommentsPage]).
   Future<CommentsPage> getCommentsByContinuation(String continuation) {
-    final client = CommentClient(hl: hl, gl: gl);
-    return client
-        .getCommentsByContinuation(continuation)
-        .whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'comments_cont:$hl:$gl:$continuation',
+      () {
+        final client = CommentClient(hl: hl, gl: gl);
+        return client
+            .getCommentsByContinuation(continuation)
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.commentsCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_comments'),
+    );
   }
 
-  /// Replies for one comment thread — the continuation comes from
-  /// [CommentInfo.repliesContinuation] of a thread returned by
-  /// [getComments].
+  /// Replies for one comment thread, with pagination continuation.
   Future<CommentsPage> getCommentReplies(String repliesContinuation) {
-    final client = CommentClient(hl: hl, gl: gl);
-    return client.getReplies(repliesContinuation).whenComplete(client.close);
+    final cfg = _config;
+    return _cached(
+      'replies:$hl:$gl:$repliesContinuation',
+      () {
+        final client = CommentClient(hl: hl, gl: gl);
+        return client
+            .getReplies(repliesContinuation)
+            .whenComplete(client.close);
+      },
+      ttl: Duration(minutes: cfg.commentsCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_comments'),
+    );
   }
+
+  /// Direct playable download URLs for video and audio, derived from the
+  /// validated [StreamBundle]. Prefers a muxed URL when available and
+  /// exposes the best separate video-only / audio-only tracks too.
+  Future<DownloadLinks> getDownloadLinks(
+    String videoId, {
+    bool validateRange = true,
+  }) async {
+    final bundle =
+        await getPlayableStreams(videoId, validateRange: validateRange);
+    StreamTrack? muxed;
+    StreamTrack? video;
+    StreamTrack? audio;
+    for (final c in bundle.candidates) {
+      muxed ??= c.muxed;
+      final v = c.video;
+      if (v != null && _isBetterVideo(v, video)) video = v;
+      final a = c.audio;
+      if (a != null && _isBetterAudio(a, audio)) audio = a;
+    }
+    return DownloadLinks(
+      videoId: bundle.videoId,
+      bundle: bundle,
+      muxed: muxed,
+      video: video,
+      audio: audio,
+    );
+  }
+
+  /// Alias for [getDownloadLinks].
+  Future<DownloadLinks> getDownloadUrls(
+    String videoId, {
+    bool validateRange = true,
+  }) =>
+      getDownloadLinks(videoId, validateRange: validateRange);
+
+  /// Flat list of direct download tracks (muxed + best video + best audio).
+  Future<List<StreamTrack>> getDownloadStreams(
+    String videoId, {
+    bool validateRange = true,
+  }) async {
+    final links =
+        await getDownloadLinks(videoId, validateRange: validateRange);
+    return [
+      if (links.muxed != null) links.muxed!,
+      if (links.video != null) links.video!,
+      if (links.audio != null) links.audio!,
+    ];
+  }
+
+  bool _isBetterVideo(StreamTrack candidate, StreamTrack? current) {
+    if (current == null) return true;
+    final ch = candidate.height ?? 0;
+    final curH = current.height ?? 0;
+    if (ch != curH) return ch > curH;
+    return (candidate.bitrate ?? 0) > (current.bitrate ?? 0);
+  }
+
+  bool _isBetterAudio(StreamTrack candidate, StreamTrack? current) {
+    if (current == null) return true;
+    int rank(StreamTrack t) {
+      const preferred = {
+        140: 100,
+        251: 98,
+        141: 95,
+        250: 90,
+        249: 85,
+        139: 80,
+      };
+      return preferred[t.itag] ?? 50;
+    }
+
+    final r = rank(candidate);
+    final cr = rank(current);
+    if (r != cr) return r > cr;
+    return (candidate.bitrate ?? 0) > (current.bitrate ?? 0);
+  }
+
+  /// Clears all in-memory response/bundle/negative caches.
+  void clearCache() => _orchestrator.resultCache.clear();
 }
+
+/// Convenience alias for consumers referring to the facade as KmepClient.
+typedef KmepClient = Kmep;

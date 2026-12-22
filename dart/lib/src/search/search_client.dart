@@ -186,6 +186,121 @@ List<VideoSearchResult> parseSearchResults(Map<String, dynamic> response) {
   return items.take(40).toList();
 }
 
+/// Parses a watch-next (/next by videoId) response or a related-videos
+/// continuation page into lightweight video cards + the next continuation.
+SearchResultPage parseRelatedVideos(Map<String, dynamic> response) {
+  final items = <VideoSearchResult>[];
+  final seenIds = <String>{};
+  String? nextToken;
+
+  Map<String, dynamic>? secondaryRoot;
+  void findSecondary(dynamic node, int depth) {
+    if (secondaryRoot != null || depth > 16 || node == null) return;
+    if (node is Map) {
+      final sec = node['secondaryResults'];
+      if (sec is Map) {
+        secondaryRoot = sec.cast<String, dynamic>();
+        return;
+      }
+      for (final v in node.values) {
+        findSecondary(v, depth + 1);
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        findSecondary(v, depth + 1);
+      }
+    }
+  }
+
+  findSecondary(response, 0);
+  final root = secondaryRoot ?? response;
+
+  void walk(dynamic node, int depth) {
+    if (depth > 20 || node == null) return;
+    if (node is Map) {
+      for (final key in const [
+        'videoRenderer',
+        'compactVideoRenderer',
+        'gridVideoRenderer',
+        'reelItemRenderer',
+      ]) {
+        final r = node[key];
+        if (r is Map) {
+          final item = _rendererToItem(r.cast<String, dynamic>());
+          if (item != null && seenIds.add(item.videoId)) items.add(item);
+        }
+      }
+      final lockup = node['lockupViewModel'];
+      if (lockup is Map && lockup['contentId'] is String) {
+        final item = _lockupToRelatedItem(lockup.cast<String, dynamic>());
+        if (item != null && seenIds.add(item.videoId)) items.add(item);
+      }
+      final cont = node['continuationItemRenderer'];
+      if (cont is Map) {
+        final ce = cont['continuationEndpoint'];
+        if (ce is Map && ce['continuationCommand'] is Map) {
+          final t = ce['continuationCommand']['token'];
+          if (t is String && t.isNotEmpty) nextToken = t;
+        }
+      }
+      for (final v in node.values) {
+        walk(v, depth + 1);
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        walk(v, depth + 1);
+      }
+    }
+  }
+
+  walk(root, 0);
+  return SearchResultPage(
+    results: items.take(40).toList(),
+    continuation: nextToken,
+  );
+}
+
+VideoSearchResult? _lockupToRelatedItem(Map<String, dynamic> lockup) {
+  final id = lockup['contentId']?.toString();
+  if (id == null || id.isEmpty) return null;
+  final meta = lockup['metadata']?['lockupMetadataViewModel'];
+  final title = (meta?['title']?['content'] ??
+          meta?['title']?['simpleText'] ??
+          '')
+      .toString();
+  var channel = '';
+  final rows = meta?['metadata']?['contentMetadataViewModel']?['metadataRows'];
+  if (rows is List) {
+    for (final row in rows) {
+      final parts = (row as Map)['metadataParts'];
+      if (parts is! List) continue;
+      for (final p in parts) {
+        final t = (p as Map)['text']?['content']?.toString() ?? '';
+        if (t.isNotEmpty && !t.contains('view') && !t.contains('ago')) {
+          channel = t;
+          break;
+        }
+      }
+      if (channel.isNotEmpty) break;
+    }
+  }
+  var thumb = '';
+  final srcs = lockup['contentImage']?['thumbnailViewModel']?['image']
+      ?['sources'];
+  if (srcs is List && srcs.isNotEmpty && srcs.last is Map) {
+    thumb = (srcs.last as Map)['url']?.toString() ?? '';
+  }
+  return VideoSearchResult(
+    videoId: id,
+    title: title,
+    channelName: channel,
+    durationSeconds: 0,
+    viewCount: 0,
+    thumbnailUrl: normalizeHttpUrl(thumb),
+    uploadDate: '',
+  );
+}
+
 VideoSearchResult? _rendererToItem(Map<String, dynamic> r) {
   final id = r['videoId']?.toString();
   if (id == null || id.isEmpty) return null;

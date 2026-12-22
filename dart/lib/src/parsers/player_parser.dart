@@ -27,10 +27,11 @@ class PlayerParser {
     final status = playabilityStatus?['status'] as String?;
 
     if (status == 'ERROR' || status == 'LOGIN_REQUIRED') {
+      final reason = playabilityStatus?['reason']?.toString() ??
+          'Video unavailable ($status)';
       throw KMEPException(
-        KMEPErrorCode.unavailable,
-        playabilityStatus?['reason']?.toString() ??
-            'Video unavailable ($status)',
+        _classifyPlayabilityError(status, reason),
+        reason,
       );
     }
 
@@ -71,6 +72,7 @@ class PlayerParser {
         height: (fmt['height'] as num?)?.toInt(),
         bitrate: (fmt['bitrate'] as num?)?.toInt(),
         mimeType: mimeType,
+        contentLength: int.tryParse(fmt['contentLength']?.toString() ?? ''),
       ));
     }
 
@@ -120,6 +122,35 @@ class PlayerParser {
       ...?(streamingData?['adaptiveFormats'] as List?)
           ?.cast<Map<String, dynamic>>(),
     ];
+  }
+
+  static KMEPErrorCode _classifyPlayabilityError(
+      String? status, String reason) {
+    final lower = reason.toLowerCase();
+    if (lower.contains('age') ||
+        lower.contains('confirm your age') ||
+        lower.contains('age-restricted') ||
+        lower.contains('age restricted')) {
+      return KMEPErrorCode.age;
+    }
+    if (lower.contains('bot') ||
+        lower.contains('unusual traffic') ||
+        lower.contains('not a robot') ||
+        (lower.contains('sign in to confirm') &&
+            !lower.contains('age'))) {
+      return KMEPErrorCode.botCheck;
+    }
+    if (lower.contains('country') ||
+        lower.contains('region') ||
+        lower.contains('geo') ||
+        lower.contains('location') ||
+        lower.contains('not available in your')) {
+      return KMEPErrorCode.geo;
+    }
+    if (lower.contains('restricted')) {
+      return KMEPErrorCode.age;
+    }
+    return KMEPErrorCode.unavailable;
   }
 
   static String _extractCodec(String mimeType) {

@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
@@ -126,6 +127,10 @@ class InnerTubeClient {
         throw KMEPException(KMEPErrorCode.rateLimited, 'Rate limited on $op',
             clientId: config.id);
       }
+      if (resp.statusCode == 403) {
+        throw KMEPException(KMEPErrorCode.http403, 'HTTP 403 on $op',
+            clientId: config.id);
+      }
       if (resp.statusCode != 200) {
         throw KMEPException(
           KMEPErrorCode.networkError,
@@ -136,7 +141,18 @@ class InnerTubeClient {
       return jsonDecode(resp.body) as Map<String, dynamic>;
     } on KMEPException {
       rethrow;
+    } on TimeoutException catch (e) {
+      throw KMEPException(KMEPErrorCode.timeout, 'Request timed out on $op',
+          clientId: config.id, cause: e);
+    } on FormatException catch (e) {
+      throw KMEPException(KMEPErrorCode.parseError,
+          'Invalid JSON on $op: ${e.message}',
+          clientId: config.id, cause: e);
     } catch (e) {
+      if (e is TimeoutException) {
+        throw KMEPException(KMEPErrorCode.timeout, 'Request timed out on $op',
+            clientId: config.id, cause: e);
+      }
       throw KMEPException(KMEPErrorCode.networkError, 'Request failed: $e',
           clientId: config.id, cause: e);
     }

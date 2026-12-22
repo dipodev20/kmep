@@ -319,6 +319,18 @@ class StreamResolver {
 
   String? _bootstrappedFor;
 
+  /// Session cache state: true when player.js for [applyPlayerJs] was
+  /// successfully bootstrapped in this runtime.
+  bool get isBootstrapped => _bootstrappedFor != null;
+
+  /// Resets the session player.js/nsig cache so the next resolve downloads
+  /// and bootstraps a fresh player.js (used after signature/nsig errors).
+  void invalidateSessionCache() => _bootstrappedFor = null;
+
+  /// Background warmup: fetch/bootstrap player.js now so the first real
+  /// extraction does not pay the 2.5 MB download + JS bootstrap cost.
+  Future<void> warmup(String playerJsUrl) => _ensureBootstrapped(playerJsUrl);
+
   StreamResolver({
     required this.jsRuntime,
     required this.fetchPlayerJs,
@@ -368,6 +380,7 @@ class StreamResolver {
         height: (fmt['height'] as num?)?.toInt(),
         bitrate: (fmt['bitrate'] as num?)?.toInt(),
         mimeType: mimeType,
+        contentLength: int.tryParse(fmt['contentLength']?.toString() ?? ''),
       ));
     }
 

@@ -22,9 +22,13 @@ import '../models/kmep_models.dart';
 import '../parsers/player_parser.dart';
 import '../resolvers/stream_resolver.dart';
 import 'avatar_url.dart';
+import 'botguard_pot_provider.dart';
 import 'cache_manager.dart';
+import 'cache_store.dart';
+import 'client_health.dart';
 import 'po_token.dart';
 import 'remote_config.dart';
+import 'stream_bundle_extractor.dart';
 import 'watch_page_meta.dart';
 
 typedef BackendFallback = Future<VideoInfo> Function(String videoId);
@@ -50,9 +54,13 @@ class ExtractionOrchestrator {
   final PoTokenProvider? poTokenProvider;
   final BackendFallback? backendFallback;
   final InnerTubeHttpClientFactory? httpClientFactory;
+  final ClientHealthTracker clientHealth;
+  final ExtractionCache resultCache;
   final Map<String, InnerTubeClient> _clients = {};
   final Map<String, WatchPageMeta?> _metaCache = {};
   final Map<String, String?> _poTokenCache = {};
+  final Map<String, Future<WatchPageMeta?>> _metaInFlight = {};
+  final Map<String, Future<String?>> _poInFlight = {};
 
   /// Сколько раз все клиенты исчерпаны и понадобился бы backend-фолбэк.
   /// Backend остаётся в коде, но не деплоится: по этому счётчику владелец
@@ -70,7 +78,14 @@ class ExtractionOrchestrator {
     this.poTokenProvider,
     this.backendFallback,
     this.httpClientFactory,
-  });
+    ClientHealthTracker? clientHealth,
+    ExtractionCache? resultCache,
+  })  : clientHealth = clientHealth ??
+            ClientHealthTracker(
+              failureThreshold: config.circuitBreakerThreshold,
+              cooldown: Duration(milliseconds: config.circuitBreakerCooldownMs),
+            ),
+        resultCache = resultCache ?? ExtractionCache(config);
 
   InnerTubeClient _clientFor(String id) => _clients.putIfAbsent(
       id,
@@ -78,38 +93,97 @@ class ExtractionOrchestrator {
           ClientRegistry.resolved(id, overrides: config.clientOverrides),
           httpClient: httpClientFactory?.call()));
 
-  Future<WatchPageMeta?> _watchMeta(String videoId) async {
-    if (_metaCache.containsKey(videoId)) return _metaCache[videoId];
-    final provider = watchPageMetaProvider;
-    WatchPageMeta? meta;
-    if (provider != null) {
-      try {
-        meta = await provider.fetch(videoId);
-      } catch (_) {
-        // Провайдер не обязан быть надёжным: нет meta -> STS/player.js нет,
-        // соответствующие клиенты отработают как неудачные.
-        meta = null;
-      }
+  Future<WatchPageMeta?> _watchMeta(String videoId) {
+    if (_metaCache.containsKey(videoId)) {
+      return Future.value(_metaCache[videoId]);
     }
-    _metaCache[videoId] = meta;
-    return meta;
+    final inFlight = _metaInFlight[videoId];
+    if (inFlight != null) return inFlight;
+    final future = () async {
+      final provider = watchPageMetaProvider;
+      WatchPageMeta? meta;
+      if (provider != null) {
+        try {
+          meta = await provider.fetch(videoId);
+        } catch (_) {
+          // Провайдер не обязан быть надёжным: нет meta -> STS/player.js нет,
+          // соответствующие клиенты отработают как неудачные.
+          meta = null;
+        }
+      }
+      _metaCache[videoId] = meta;
+      _metaInFlight.remove(videoId);
+      return meta;
+    }();
+    _metaInFlight[videoId] = future;
+    return future;
   }
 
   /// Токен запрашивается один раз на видео. Провайдер сам решает, для каких
   /// видео имеет смысл выдавать токен; может кинуть — трактуем как null.
-  Future<String?> _poToken(String videoId) async {
-    if (_poTokenCache.containsKey(videoId)) return _poTokenCache[videoId];
-    String? token;
-    final provider = poTokenProvider;
-    if (provider != null) {
-      try {
-        token = await provider.tokenFor(videoId);
-      } catch (_) {
-        token = null;
-      }
+  Future<String?> _poToken(String videoId) {
+    if (_poTokenCache.containsKey(videoId)) {
+      return Future.value(_poTokenCache[videoId]);
     }
-    _poTokenCache[videoId] = token;
-    return token;
+    final inFlight = _poInFlight[videoId];
+    if (inFlight != null) return inFlight;
+    final future = () async {
+      String? token;
+      final provider = poTokenProvider;
+      if (provider != null) {
+        try {
+          token = await provider.tokenFor(videoId);
+        } catch (_) {
+          token = null;
+        }
+      }
+      _poTokenCache[videoId] = token;
+      _poInFlight.remove(videoId);
+      return token;
+    }();
+    _poInFlight[videoId] = future;
+    return future;
+  }
+
+  Future<void> _invalidateSession(String videoId) async {
+    _metaCache.remove(videoId);
+    _metaInFlight.remove(videoId);
+    _poTokenCache.remove(videoId);
+    _poInFlight.remove(videoId);
+    final metaProvider = watchPageMetaProvider;
+    if (metaProvider is CachedWatchPageMetaProvider) {
+      metaProvider.invalidate(videoId);
+    }
+    final poProvider = poTokenProvider;
+    if (poProvider is BotGuardJsPoTokenProvider) {
+      poProvider.clearSession();
+    }
+  }
+
+  Future<WatchPageMeta?> _refreshMeta(String videoId) {
+    _metaCache.remove(videoId);
+    _metaInFlight.remove(videoId);
+    final metaProvider = watchPageMetaProvider;
+    if (metaProvider is CachedWatchPageMetaProvider) {
+      metaProvider.invalidate(videoId);
+    }
+    return _watchMeta(videoId);
+  }
+
+  /// Background warmup for app start: prefetches watch metadata
+  /// (visitorData / player.js URL), bootstraps player.js in the session
+  /// resolver cache and pre-mints a PO token when a provider is configured.
+  Future<void> warmup({String videoId = 'dQw4w9WgXcQ'}) async {
+    try {
+      final meta = await _watchMeta(videoId);
+      final playerJsUrl = meta?.playerJsUrl;
+      if (playerJsUrl != null) {
+        try {
+          await streamResolver.warmup(playerJsUrl);
+        } catch (_) {}
+      }
+      await _poToken(videoId);
+    } catch (_) {}
   }
 
   /// hl/gl — язык и регион контента (пробрасываются во все InnerTube-тела).
@@ -121,13 +195,31 @@ class ExtractionOrchestrator {
     final cached = await cache.getVideo(videoId);
     if (cached != null) return cached;
 
+    final negativeKey = 'video_fail:$videoId:$hl:$gl';
+    final negative = resultCache.negativeFor(negativeKey);
+    if (negative != null) throw negative;
+
     VideoInfo? best;
     final errors = <String, KMEPException>{};
 
-    for (final clientId in config.clientPriority) {
+    final baseOrder = config.clientPriority;
+    final ranked = config.featureEnabled('circuit_breaker')
+        ? clientHealth.rankClients(baseOrder)
+        : baseOrder;
+    final fallbackOrder = config.fallbackNoPoClients
+        .where((id) => !ranked.contains(id))
+        .toList();
+    final clientOrder = [...ranked, ...fallbackOrder];
+
+    for (var ci = 0; ci < clientOrder.length; ci++) {
+      final clientId = clientOrder[ci];
       if (config.emergencyMode) break;
+      // No-PO fallback clients are only tried after all primary clients
+      // failed to produce anything.
+      if (ci >= ranked.length && best != null) break;
 
       for (var attempt = 0; attempt <= config.maxRetriesPerClient; attempt++) {
+        final clientStopwatch = Stopwatch()..start();
         try {
           final clientConfig = ClientRegistry.resolved(clientId,
               overrides: config.clientOverrides);
@@ -143,7 +235,7 @@ class ExtractionOrchestrator {
           // не совпадает с анонимным контекстом запроса, и player/CDN
           // отвечает бот-чеком/403. Кэш провайдера делает fetch
           // одноразовым на видео.
-          final meta = await _watchMeta(videoId);
+          var meta = await _watchMeta(videoId);
           final sts = clientConfig.needsSignatureTimestamp
               ? meta?.signatureTimestamp
               : null;
@@ -186,15 +278,26 @@ class ExtractionOrchestrator {
                 clientId: clientId,
               );
             }
-            final resolvedStreams = await streamResolver.resolve(rawFormats,
-                playerJsUrl: playerJsUrl);
-            video = _withStreams(
-                video,
+            List<KMEPStream> resolvedStreams;
+            try {
+              resolvedStreams = await streamResolver.resolve(rawFormats,
+                  playerJsUrl: playerJsUrl);
+            } on KMEPException catch (e) {
+              if (e.code == KMEPErrorCode.nsigFail &&
+                  config.featureEnabled('player_js_retry')) {
+                streamResolver.invalidateSessionCache();
+                meta = await _refreshMeta(videoId) ?? meta;
+                resolvedStreams = await streamResolver.resolve(rawFormats,
+                    playerJsUrl: meta?.playerJsUrl ?? playerJsUrl);
+              } else {
+                rethrow;
+              }
+            }
+            video = _withStreams(video,
                 _applyPoToken(_sanitizeStreams(resolvedStreams), poToken));
           } else if (!video.isLive) {
             video = _withStreams(
-                video,
-                _applyPoToken(_sanitizeStreams(video.streams), poToken));
+                video, _applyPoToken(_sanitizeStreams(video.streams), poToken));
           } else {
             video = _withStreams(video, _sanitizeStreams(video.streams));
           }
@@ -214,14 +317,25 @@ class ExtractionOrchestrator {
                 clientId: clientId);
           }
 
+          clientHealth.recordSuccess(clientId, clientStopwatch.elapsed);
           if (best == null || _isBetter(video, best)) best = video;
           if (_meetsTarget(best)) {
-            await cache.putVideo(videoId, best);
+            resultCache.removeNegative(negativeKey);
+            await cache.putVideo(videoId, best,
+                ttl: Duration(minutes: config.metadataCacheTtlMinutes));
             return best;
           }
           break;
         } on KMEPException catch (e) {
+          clientHealth.recordFailure(clientId,
+              latency: clientStopwatch.elapsed);
           errors[clientId] = e;
+          if (e.code == KMEPErrorCode.botCheck ||
+              e.code == KMEPErrorCode.http403 ||
+              e.code == KMEPErrorCode.potFail) {
+            await _invalidateSession(videoId);
+            break;
+          }
           if (e.code == KMEPErrorCode.rateLimited) {
             await Future.delayed(Duration(milliseconds: 300 * (attempt + 1)));
             continue;
@@ -232,7 +346,9 @@ class ExtractionOrchestrator {
     }
 
     if (best != null) {
-      await cache.putVideo(videoId, best);
+      resultCache.removeNegative(negativeKey);
+      await cache.putVideo(videoId, best,
+          ttl: Duration(minutes: config.metadataCacheTtlMinutes));
       return best;
     }
 
@@ -246,17 +362,75 @@ class ExtractionOrchestrator {
     if (config.enableEmbeddedYtdlp && backendFallback != null) {
       try {
         final video = await backendFallback!(videoId);
-        await cache.putVideo(videoId, video);
+        resultCache.removeNegative(negativeKey);
+        await cache.putVideo(videoId, video,
+            ttl: Duration(minutes: config.metadataCacheTtlMinutes));
         return video;
       } catch (e) {
-        throw KMEPException(KMEPErrorCode.unavailable,
+        final failure = KMEPException(KMEPErrorCode.unavailable,
             'All clients and backend failed: $errors / $e');
+        resultCache.putNegative(negativeKey, failure);
+        throw failure;
       }
     }
 
-    throw KMEPException(
+    final failure = KMEPException(
         KMEPErrorCode.unavailable, 'All extraction methods exhausted: $errors');
+    resultCache.putNegative(negativeKey, failure);
+    throw failure;
   }
+
+  /// New parallel stream-bundle extraction. Keeps [fetchVideo] untouched
+  /// for backwards compatibility.
+  Future<StreamBundle> fetchStreamBundle(
+    String videoId, {
+    bool validateRange = true,
+    String hl = 'en',
+    String gl = 'US',
+  }) {
+    Future<StreamBundle> run() {
+      final extractor = StreamBundleExtractor(
+        config: config,
+        streamResolver: streamResolver,
+        clientFor: _clientFor,
+        metaFor: _watchMeta,
+        poTokenFor: _poToken,
+        httpClientFactory: httpClientFactory,
+        health: config.featureEnabled('circuit_breaker') ? clientHealth : null,
+        invalidateSessionFor: _invalidateSession,
+        refreshMetaFor: _refreshMeta,
+      );
+      return extractor.extract(
+        videoId,
+        validateRange: validateRange,
+        hl: hl,
+        gl: gl,
+      );
+    }
+
+    if (!config.featureEnabled('cache_bundles')) return run();
+    final key = 'bundle:$videoId:$hl:$gl:$validateRange';
+    final negativeKey = 'bundle_fail:$videoId:$hl:$gl:$validateRange';
+    return resultCache.memo(
+      key,
+      run,
+      ttl: Duration(minutes: config.bundleCacheTtlMinutes),
+      negativeKey: negativeKey,
+    );
+  }
+
+  Future<StreamBundle> getPlayableStreams(
+    String videoId, {
+    bool validateRange = true,
+    String hl = 'en',
+    String gl = 'US',
+  }) =>
+      fetchStreamBundle(
+        videoId,
+        validateRange: validateRange,
+        hl: hl,
+        gl: gl,
+      );
 
   /// Отбрасывает пустые/относительные/не-HTTP(S) ссылки: такие потоки
   /// ExoPlayer не сможет открыть (Source error).
@@ -275,8 +449,7 @@ class ExtractionOrchestrator {
   /// Добавляет pot= к googlevideo-URL, если токен есть. Для не-gv хостов
   /// (HLS-плейлисты и пр.) токен не предназначен — не трогаем. Повторно
   /// не дублируем параметр, если он уже пришёл от клиента.
-  List<KMEPStream> _applyPoToken(
-      List<KMEPStream> streams, String? poToken) {
+  List<KMEPStream> _applyPoToken(List<KMEPStream> streams, String? poToken) {
     if (poToken == null || poToken.isEmpty) return streams;
     return [
       for (final s in streams)
@@ -292,6 +465,7 @@ class ExtractionOrchestrator {
                 bitrate: s.bitrate,
                 mimeType: s.mimeType,
                 isLive: s.isLive,
+                contentLength: s.contentLength,
               )
             : s
     ];
