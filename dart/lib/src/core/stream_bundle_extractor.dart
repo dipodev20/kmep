@@ -344,9 +344,12 @@ class StreamBundleExtractor {
         }
 
         var restarted = false;
-        const batchSize = 2;
+        const batchSize = 3;
+        const targetValidated = 3;
+        final valid = <StreamBundleCandidate>[];
         for (var start = 0; start < drafts.length; start += batchSize) {
           if (remaining() <= Duration.zero) {
+            if (valid.isNotEmpty) break;
             throw KMEPException(
               KMEPErrorCode.timeout,
               'Stream extraction budget exhausted during Range checks',
@@ -358,7 +361,8 @@ class StreamBundleExtractor {
           final batch = drafts.sublist(start, end);
           final canRequestRest = !restFetched && restIds.isNotEmpty;
           final outcomes = List<_CandidateOutcome?>.filled(batch.length, null);
-          final firstValid = Completer<void>();
+          final targetReached = Completer<void>();
+          var batchValid = 0;
           final tasks = <Future<void>>[];
           for (var bi = 0; bi < batch.length; bi++) {
             final draft = batch[bi];
@@ -373,8 +377,12 @@ class StreamBundleExtractor {
                   canRequestRest: canRequestRest,
                 );
                 outcomes[bi] = outcome;
-                if (outcome.candidate != null && !firstValid.isCompleted) {
-                  firstValid.complete();
+                if (outcome.candidate != null) {
+                  batchValid++;
+                  if (valid.length + batchValid >= targetValidated &&
+                      !targetReached.isCompleted) {
+                    targetReached.complete();
+                  }
                 }
               } catch (_) {
                 outcomes[bi] = const _CandidateOutcome();
@@ -385,67 +393,61 @@ class StreamBundleExtractor {
           final waitAll = Future.wait(tasks);
           await Future.any<void>([
             waitAll,
-            firstValid.future,
+            targetReached.future,
           ]);
 
-          final valid = <StreamBundleCandidate>[];
-          if (firstValid.isCompleted) {
-            // Give already-resolving siblings a chance to land so callers
-            // still receive alternate candidates from the same batch, then
-            // abort anything still in flight.
-            await Future<void>.delayed(const Duration(milliseconds: 1));
-            checker.close();
-            for (final outcome in outcomes) {
-              final candidate = outcome?.candidate;
-              if (candidate != null) valid.add(candidate);
-            }
-            final ordered = orderValid(valid);
-            if (ordered.isNotEmpty) {
-              return await _finalize(
-                videoId,
-                ordered,
-                active,
-                errors,
-                meta: meta,
-                hl: hl,
-                gl: gl,
-                deadline: deadline,
-                holder: holder,
-              );
-            }
-          } else {
-            for (final outcome in outcomes) {
-              final candidate = outcome?.candidate;
-              if (candidate != null) valid.add(candidate);
-            }
-            final ordered = orderValid(valid);
-            if (ordered.isNotEmpty) {
-              checker.close();
-              return await _finalize(
-                videoId,
-                ordered,
-                active,
-                errors,
-                meta: meta,
-                hl: hl,
-                gl: gl,
-                deadline: deadline,
-                holder: holder,
-              );
-            }
-            final needRest = outcomes.any((o) => o?.needRest ?? false);
-            if (canRequestRest && needRest) {
-              await fetchRest();
-              if (remaining() <= Duration.zero) {
-                throw KMEPException(
-                  KMEPErrorCode.timeout,
-                  'Stream extraction budget exhausted',
-                );
-              }
-              restarted = true;
-              break;
-            }
+          for (final outcome in outcomes) {
+            final candidate = outcome?.candidate;
+            if (candidate != null) valid.add(candidate);
           }
+
+          if (valid.length >= targetValidated) {
+            checker.close();
+            final ordered = orderValid(List<StreamBundleCandidate>.of(valid));
+            return await _finalize(
+              videoId,
+              ordered,
+              active,
+              errors,
+              meta: meta,
+              hl: hl,
+              gl: gl,
+              deadline: deadline,
+              holder: holder,
+            );
+          }
+
+          if (targetReached.isCompleted) {
+            continue;
+          }
+
+          final needRest = outcomes.any((o) => o?.needRest ?? false);
+          if (canRequestRest && needRest) {
+            await fetchRest();
+            if (remaining() <= Duration.zero) {
+              throw KMEPException(
+                KMEPErrorCode.timeout,
+                'Stream extraction budget exhausted',
+              );
+            }
+            restarted = true;
+            break;
+          }
+        }
+        if (valid.isNotEmpty) {
+          checker.close();
+          final ordered = orderValid(List<StreamBundleCandidate>.of(valid));
+          return await _finalize(
+            videoId,
+            ordered,
+            active,
+            errors,
+            meta: meta,
+            hl: hl,
+            gl: gl,
+            deadline: deadline,
+            holder: holder,
+          );
         }
         if (restarted) continue;
 
@@ -859,35 +861,83 @@ class StreamBundleExtractor {
         .toList()
       ..sort(_compareAudio);
 
-    final drafts = <_CandidateDraft>[];
+    final adaptive = <_CandidateDraft>[];
     final usedPairs = <String>{};
-    var priority = 1;
-
-    if (muxed.isNotEmpty) {
-      drafts.add(_CandidateDraft(
-        muxed: muxed.first,
-        priority: priority++,
-      ));
+    void addAdaptive(_CandidateDraft? pair) {
+      if (pair == null) return;
+      final key = _pairKey(pair);
+      if (!usedPairs.add(key)) return;
+      adaptive.add(pair);
     }
 
-    final bestPair = _pickBestPair(videos, audios);
-    if (bestPair != null) {
-      final key = _pairKey(bestPair);
-      if (usedPairs.add(key)) {
-        drafts.add(bestPair.copyWithPriority(priority++));
+    final bestPair = videos.isNotEmpty && audios.isNotEmpty
+        ? _pickBestPair(videos, audios)
+        : null;
+    addAdaptive(bestPair);
+
+    final aacAudios = audios.where(_isAacAudio).toList();
+    if (aacAudios.isNotEmpty) {
+      final fallbackVideos = videos.where(_isH264UpTo720).toList();
+      for (final v in fallbackVideos) {
+        final pair = _pickPairForVideo(v, aacAudios);
+        if (pair == null) continue;
+        if (usedPairs.contains(_pairKey(pair))) continue;
+        addAdaptive(pair);
+        break;
       }
     }
 
-    for (final m in muxed.skip(1)) {
-      drafts.add(_CandidateDraft(muxed: m, priority: priority++));
+    for (final v in videos) {
+      addAdaptive(_pickPairForVideo(v, audios));
     }
 
-    for (final v in videos) {
-      final pair = _pickPairForVideo(v, audios);
-      if (pair == null) continue;
-      final key = _pairKey(pair);
-      if (!usedPairs.add(key)) continue;
-      drafts.add(pair.copyWithPriority(priority++));
+    _TrackRef? muxed18;
+    final otherMuxed = <_TrackRef>[];
+    for (final m in muxed) {
+      if (_isMuxedItag18(m) && muxed18 == null) {
+        muxed18 = m;
+      } else if (!_isMuxedItag18(m)) {
+        otherMuxed.add(m);
+      }
+    }
+    if (muxed18 == null) {
+      otherMuxed.addAll(muxed.where(_isMuxedItag18));
+    }
+
+    final drafts = <_CandidateDraft>[];
+    final usedDrafts = <String>{};
+    var priority = 1;
+
+    void addDraft(_CandidateDraft d) {
+      final key = d.muxed != null
+          ? 'm|${d.muxed!.track.client}|${d.muxed!.track.url}'
+          : _pairKey(d);
+      if (!usedDrafts.add(key)) return;
+      drafts.add(d.copyWithPriority(priority++));
+    }
+
+    if (adaptive.isNotEmpty) {
+      for (final p in adaptive.take(2)) {
+        addDraft(p);
+      }
+      if (muxed18 != null) {
+        addDraft(_CandidateDraft(muxed: muxed18, priority: 0));
+      }
+      for (final p in adaptive.skip(2)) {
+        addDraft(p);
+      }
+      for (final m in otherMuxed) {
+        addDraft(_CandidateDraft(muxed: m, priority: 0));
+      }
+    } else {
+      final fallbackMuxed = <_TrackRef>[
+        for (final m in muxed)
+          if (!_isMuxedItag18(m)) m,
+        if (muxed18 != null) muxed18,
+      ];
+      for (final m in fallbackMuxed) {
+        addDraft(_CandidateDraft(muxed: m, priority: 0));
+      }
     }
 
     return drafts;
@@ -1080,6 +1130,29 @@ class StreamBundleExtractor {
       (c.muxed?.suspicious ?? false) ||
       (c.video?.suspicious ?? false) ||
       (c.audio?.suspicious ?? false);
+
+  static bool _isH264UpTo720(_TrackRef ref) {
+    final mime = ref.track.mimeType.toLowerCase();
+    final height = ref.track.height;
+    return (mime.contains('avc1') ||
+            mime.contains('avc3') ||
+            mime.contains('h264')) &&
+        height != null &&
+        height > 0 &&
+        height <= 720;
+  }
+
+  static bool _isAacAudio(_TrackRef ref) {
+    final mime = ref.track.mimeType.toLowerCase();
+    return mime.contains('mp4a') ||
+        mime.contains('audio/mp4') ||
+        mime.contains('aac');
+  }
+
+  static bool _isMuxedItag18(_TrackRef ref) =>
+      ref.track.isMuxed &&
+      ref.track.itag == 18 &&
+      ref.track.mimeType.toLowerCase().contains('mp4');
 
   static int _compareMuxed(_TrackRef a, _TrackRef b) {
     var c = _cmpNullableDesc(a.track.height, b.track.height);

@@ -48,7 +48,7 @@ void main() {
     );
   }
 
-  test('parallel race: muxed first, best video+audio second', () async {
+  test('parallel race: best adaptive first, muxed itag18 last', () async {
     final orchestrator = build(
       priority: const ['VISIONOS', 'ANDROID_VR', 'WEB'],
       player: (name) => switch (name) {
@@ -79,14 +79,93 @@ void main() {
     expect(bundle.videoId, 'vid1');
     expect(bundle.title, 'Title');
     expect(bundle.duration, 120);
-    expect(bundle.servedBy, 'VISIONOS');
-    expect(bundle.candidates.first.muxed?.client, 'VISIONOS');
-    final pair = bundle.candidates[1];
+    expect(bundle.servedBy, 'ANDROID_VR');
+    final pair = bundle.candidates.first;
     expect(pair.video?.height, 1080);
     expect(pair.video?.client, 'ANDROID_VR');
     expect(pair.audio?.itag, 140);
+    expect(bundle.candidates.last.muxed?.client, 'VISIONOS');
+    expect(bundle.candidates.last.muxed?.itag, 18);
     expect(bundle.metadata['title'], 'Title');
     expect(bundle.metadata['clients'], containsAll(['VISIONOS', 'ANDROID_VR']));
+    orchestrator.dispose();
+  });
+
+  test('bundle returns 3 validated candidates in required fallback order',
+      () async {
+    final checkedUrls = <String>{};
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => _response(
+        formats: [
+          _fmt(18, 'https://gv.example/mux18',
+              'video/mp4; codecs="avc1.4, mp4a.4"',
+              height: 360, width: 640, bitrate: 500000),
+        ],
+        adaptive: [
+          _fmt(248, 'https://gv.example/vp9_1080',
+              'video/webm; codecs="vp9"',
+              height: 1080, width: 1920, bitrate: 4000000),
+          _fmt(136, 'https://gv.example/avc1_720',
+              'video/mp4; codecs="avc1.4d401f"',
+              height: 720, width: 1280, bitrate: 2000000),
+          _fmt(397, 'https://gv.example/avc1_480',
+              'video/mp4; codecs="avc1.4d401e"',
+              height: 480, width: 854, bitrate: 1000000),
+          _fmt(140, 'https://gv.example/aac_140',
+              'audio/mp4; codecs="mp4a.40.2"',
+              bitrate: 128000),
+          _fmt(251, 'https://gv.example/opus_251',
+              'audio/webm; codecs="opus"',
+              bitrate: 160000),
+        ],
+      ),
+      range: (req) async {
+        checkedUrls.add(req.url.toString());
+        return http.Response.bytes(List.filled(16, 1), 206,
+            headers: {'content-type': 'video/mp4'});
+      },
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.candidates, hasLength(3));
+    expect(bundle.candidates[0].video?.url, 'https://gv.example/vp9_1080');
+    expect(bundle.candidates[0].audio?.itag, 140);
+    expect(bundle.candidates[1].video?.url, 'https://gv.example/avc1_720');
+    expect(bundle.candidates[1].audio?.itag, 140);
+    expect(bundle.candidates[2].muxed?.itag, 18);
+    expect(bundle.candidates[2].muxed?.url, 'https://gv.example/mux18');
+    for (final c in bundle.candidates) {
+      for (final t in [c.muxed, c.video, c.audio]) {
+        if (t != null) expect(checkedUrls, contains(t.url));
+      }
+    }
+    orchestrator.dispose();
+  });
+
+  test('bundle stops at available validated candidates when fewer than 3',
+      () async {
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => _response(adaptive: [
+        _fmt(248, 'https://gv.example/vp9_1080',
+            'video/webm; codecs="vp9"',
+            height: 1080, width: 1920, bitrate: 4000000),
+        _fmt(136, 'https://gv.example/avc1_720',
+            'video/mp4; codecs="avc1.4d401f"',
+            height: 720, width: 1280, bitrate: 2000000),
+        _fmt(140, 'https://gv.example/aac_140',
+            'audio/mp4; codecs="mp4a.40.2"',
+            bitrate: 128000),
+      ]),
+      range: (req) async => http.Response.bytes(List.filled(16, 1), 206,
+          headers: {'content-type': 'video/mp4'}),
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.candidates, hasLength(2));
+    expect(bundle.candidates[0].video?.height, 1080);
+    expect(bundle.candidates[1].video?.height, 720);
     orchestrator.dispose();
   });
 
