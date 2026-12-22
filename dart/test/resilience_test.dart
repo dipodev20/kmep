@@ -62,6 +62,20 @@ void main() {
     });
   });
 
+  group('RemoteConfig defaults', () {
+    test('VISIONOS primary, IOS fallback, ANDROID_VR not prioritized', () {
+      const cfg = RemoteConfig();
+      expect(cfg.clientPriority.first, 'VISIONOS');
+      expect(cfg.clientPriority, contains('IOS'));
+      expect(cfg.clientPriority, isNot(contains('ANDROID_VR')));
+      expect(cfg.fallbackNoPoClients, contains('IOS'));
+      expect(cfg.fallbackNoPoClients, isNot(contains('ANDROID_VR')));
+      final fromJson = RemoteConfig.fromJson(const {});
+      expect(fromJson.clientPriority, isNot(contains('ANDROID_VR')));
+      expect(fromJson.clientPriority.first, 'VISIONOS');
+    });
+  });
+
   group('RemoteConfigLoader TTL and fallback', () {
     test('uses local cache within TTL, refreshes after, falls back on error',
         () async {
@@ -192,7 +206,7 @@ void main() {
           rangeCalls++;
           return http.Response.bytes([1, 2, 3], 206);
         }
-        playerCalls++;
+        if (req.url.path.endsWith('/player')) playerCalls++;
         return http.Response(
           jsonEncode({
             'playabilityStatus': {'status': 'OK'},
@@ -211,6 +225,7 @@ void main() {
                   'url': 'https://gv.example/mux',
                   'mimeType': 'video/mp4; codecs="avc1.4, mp4a.4"',
                   'height': 360,
+                  'contentLength': '12345',
                 }
               ],
             },

@@ -11,6 +11,7 @@ void main() {
     required Map<String, dynamic> Function(String clientName) player,
     required Future<http.Response> Function(http.Request req) range,
     int parallelClientCount = 3,
+    PoTokenProvider? poTokenProvider,
   }) {
     final mock = MockClient((req) async {
       if (req.method == 'GET') return range(req);
@@ -33,6 +34,7 @@ void main() {
         fetchPlayerJs: (_) async => '(function(g){})(_yt_player);',
       ),
       watchPageMetaProvider: _Meta(),
+      poTokenProvider: poTokenProvider,
       httpClientFactory: () => mock,
     );
   }
@@ -105,7 +107,7 @@ void main() {
         if (req.url.toString().contains('audioA403')) {
           return http.Response('forbidden', 403);
         }
-        expect(req.headers['range'], 'bytes=0-1023');
+        expect(req.headers['range'], 'bytes=0-1048575');
         expect(req.headers['origin'], 'https://www.youtube.com');
         expect(req.headers['referer'], 'https://www.youtube.com/');
         expect(req.headers['x-goog-visitor-id'], 'VISITOR');
@@ -196,6 +198,161 @@ void main() {
     expect(bundle.candidates.single.video, isNull);
     orchestrator.dispose();
   });
+
+  test('mid-file Range probe rejects ANDROID_VR-like stream dying after 1 MiB',
+      () async {
+    final ranges = <String>[];
+    final orchestrator = build(
+      priority: const ['ANDROID_VR'],
+      player: (_) => {
+        'playabilityStatus': {'status': 'OK'},
+        'videoDetails': {
+          'videoId': 'vid1',
+          'title': 'Title',
+          'author': 'Channel',
+          'lengthSeconds': '120',
+          'isLive': false,
+        },
+        'streamingData': {
+          'formats': [
+            {
+              'itag': 18,
+              'url': 'https://gv.example/androidvr',
+              'mimeType': 'video/mp4; codecs="avc1.4, mp4a.4"',
+              'height': 360,
+              'contentLength': '5000000',
+            }
+          ],
+        },
+      },
+      range: (req) async {
+        final range = req.headers['range'] ?? '';
+        ranges.add(range);
+        if (range == 'bytes=1048576-1049599') {
+          return http.Response('forbidden', 403);
+        }
+        return http.Response.bytes(List.filled(16, 1), 206,
+            headers: {'content-type': 'video/mp4'});
+      },
+    );
+
+    await expectLater(
+      orchestrator.getPlayableStreams('vid1'),
+      throwsA(isA<KMEPException>()
+          .having((e) => e.code, 'code', KMEPErrorCode.noStreams)),
+    );
+    expect(
+        ranges,
+        containsAll([
+          'bytes=0-1048575',
+          'bytes=1048576-1049599',
+        ]));
+    orchestrator.dispose();
+  });
+
+  test('large stream must pass both 1 MiB and second MiB Range probes',
+      () async {
+    final ranges = <String>[];
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => {
+        'playabilityStatus': {'status': 'OK'},
+        'videoDetails': {
+          'videoId': 'vid1',
+          'title': 'Title',
+          'author': 'Channel',
+          'lengthSeconds': '120',
+          'isLive': false,
+        },
+        'streamingData': {
+          'formats': [
+            {
+              'itag': 18,
+              'url': 'https://gv.example/visionos',
+              'mimeType': 'video/mp4; codecs="avc1.4, mp4a.4"',
+              'height': 360,
+              'contentLength': '5000000',
+            }
+          ],
+        },
+      },
+      range: (req) async {
+        ranges.add(req.headers['range'] ?? '');
+        return http.Response.bytes(List.filled(16, 1), 206,
+            headers: {'content-type': 'video/mp4'});
+      },
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.servedBy, 'VISIONOS');
+    expect(ranges, [
+      'bytes=0-1048575',
+      'bytes=1048576-1049599',
+    ]);
+    orchestrator.dispose();
+  });
+
+  test('VISIONOS bot-check falls back to IOS with PO token', () async {
+    final tokenProvider = _TokenProvider('BG_TOKEN');
+    final orchestrator = build(
+      priority: const ['VISIONOS', 'WEB', 'IOS'],
+      parallelClientCount: 2,
+      poTokenProvider: tokenProvider,
+      player: (name) {
+        if (name == 'VISIONOS') {
+          return {
+            'playabilityStatus': {
+              'status': 'LOGIN_REQUIRED',
+              'reason': 'Sign in to confirm you are not a bot',
+            },
+          };
+        }
+        if (name == 'IOS') {
+          return {
+            'playabilityStatus': {'status': 'OK'},
+            'videoDetails': {
+              'videoId': 'vid1',
+              'title': 'Title',
+              'author': 'Channel',
+              'lengthSeconds': '120',
+              'isLive': false,
+            },
+            'streamingData': {
+              'formats': [
+                {
+                  'itag': 18,
+                  'url': 'https://gv.example/ios',
+                  'mimeType': 'video/mp4; codecs="avc1.4, mp4a.4"',
+                  'height': 360,
+                  'contentLength': '12345',
+                }
+              ],
+            },
+          };
+        }
+        return {
+          'playabilityStatus': {'status': 'OK'},
+          'videoDetails': {
+            'videoId': 'vid1',
+            'title': 'Title',
+            'author': 'Channel',
+            'lengthSeconds': '120',
+            'isLive': false,
+          },
+          'streamingData': {},
+        };
+      },
+      range: (req) async => http.Response.bytes(List.filled(16, 1), 206,
+          headers: {'content-type': 'video/mp4'}),
+    );
+
+    final bundle =
+        await orchestrator.getPlayableStreams('vid1', validateRange: true);
+    expect(bundle.servedBy, 'IOS');
+    expect(bundle.candidates.first.muxed?.url, 'https://gv.example/ios');
+    expect(tokenProvider.calls, greaterThanOrEqualTo(1));
+    orchestrator.dispose();
+  });
 }
 
 Map<String, dynamic> _response({
@@ -252,4 +409,15 @@ class _Meta implements WatchPageMetaProvider {
         playerJsUrl: 'https://example/base.js',
         visitorData: 'VISITOR',
       );
+}
+
+class _TokenProvider implements PoTokenProvider {
+  final String token;
+  int calls = 0;
+  _TokenProvider(this.token);
+  @override
+  Future<String?> tokenFor(String videoId) async {
+    calls++;
+    return token;
+  }
 }

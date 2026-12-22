@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -24,16 +25,21 @@ import '../clients/innertube_client.dart';
 import '../models/kmep_models.dart';
 import '../parsers/player_parser.dart';
 import '../resolvers/stream_resolver.dart';
+import 'avatar_url.dart';
 import 'client_health.dart';
 import 'remote_config.dart';
 import 'watch_page_meta.dart';
 
 /// New stream extraction pipeline: races top-priority InnerTube clients in
 /// parallel, aggregates all tracks, builds muxed/adaptive candidates and
-/// validates them with a short `Range: bytes=0-1023` probe. If one track of
+/// validates them with a `Range: bytes=0-1048575` probe plus a
+/// `bytes=1048576-1049599` tail-middle probe (rejects streams that die
+/// after ~1 MiB, e.g. ANDROID_VR). If one track of
 /// an adaptive pair is dead, it is replaced from another client's pool
 /// without restarting extraction.
 class StreamBundleExtractor {
+  static const Duration _hardTotalBudget = Duration(seconds: 15);
+
   final RemoteConfig config;
   final StreamResolver streamResolver;
   final InnerTubeClient Function(String clientId) clientFor;
@@ -56,21 +62,67 @@ class StreamBundleExtractor {
     this.refreshMetaFor,
   });
 
+  Duration _effectiveTotalBudget() {
+    final configured = Duration(milliseconds: config.totalBudgetMs);
+    if (configured <= Duration.zero) return _hardTotalBudget;
+    return configured > _hardTotalBudget ? _hardTotalBudget : configured;
+  }
+
   Future<StreamBundle> extract(
     String videoId, {
     bool validateRange = true,
     String hl = 'en',
     String gl = 'US',
   }) async {
+    final budget = _effectiveTotalBudget();
+    final deadline = DateTime.now().add(budget);
+    final checker = _RangeChecker(
+      config,
+      httpClientFactory,
+      Duration(milliseconds: config.rangeTimeoutMs),
+    );
+    final holder = _BestBundleHolder();
+    final inner = _extractInternal(
+      videoId,
+      validateRange: validateRange,
+      hl: hl,
+      gl: gl,
+      deadline: deadline,
+      checker: checker,
+      holder: holder,
+    );
+    try {
+      return await inner.timeout(budget, onTimeout: () {
+        checker.close();
+        final best = holder.best;
+        if (best != null) return best;
+        throw KMEPException(
+          KMEPErrorCode.timeout,
+          'Stream extraction timed out after ${budget.inMilliseconds} ms',
+        );
+      });
+    } finally {
+      checker.close();
+    }
+  }
+
+  Future<StreamBundle> _extractInternal(
+    String videoId, {
+    required bool validateRange,
+    required String hl,
+    required String gl,
+    required DateTime deadline,
+    required _RangeChecker checker,
+    required _BestBundleHolder holder,
+  }) async {
     final baseClientIds = config.clientPriority.isNotEmpty
         ? config.clientPriority
-        : const ['VISIONOS', 'ANDROID_VR', 'WEB'];
+        : const ['VISIONOS', 'IOS', 'WEB'];
     final ranked = (config.featureEnabled('circuit_breaker') && health != null)
         ? health!.rankClients(baseClientIds)
         : baseClientIds;
-    final fallbackOnly = config.fallbackNoPoClients
-        .where((id) => !ranked.contains(id))
-        .toList();
+    final fallbackOnly =
+        config.fallbackNoPoClients.where((id) => !ranked.contains(id)).toList();
 
     final desiredParallel = config.parallelClientCount.clamp(2, 3).toInt();
     final initialCount =
@@ -82,24 +134,34 @@ class StreamBundleExtractor {
       ...fallbackOnly,
     ];
 
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      return left.isNegative ? Duration.zero : left;
+    }
+
     WatchPageMeta? meta;
-    try {
-      meta = await metaFor(videoId);
-    } catch (_) {
-      meta = null;
+    final metaRemaining = remaining();
+    if (metaRemaining > Duration.zero) {
+      try {
+        meta = await metaFor(videoId).timeout(metaRemaining);
+      } catch (_) {
+        meta = null;
+      }
     }
 
     final perClientTimeout = Duration(milliseconds: config.clientTimeoutMs);
-    final totalBudget = Duration(milliseconds: config.totalBudgetMs);
-    final stopwatch = Stopwatch()..start();
     final errors = <String, String>{};
     final active = <_ClientExtraction>[];
     var sessionInvalidated = false;
 
     Future<List<_ClientExtraction>> runClients(
       List<String> ids,
-      Duration timeout,
+      Duration maxTimeout,
     ) async {
+      if (ids.isEmpty) return const [];
+      final left = remaining();
+      if (left <= Duration.zero) return const [];
+      final timeout = left < maxTimeout ? left : maxTimeout;
       final futures = ids.map((id) async {
         final started = Stopwatch()..start();
         try {
@@ -143,91 +205,229 @@ class StreamBundleExtractor {
     }
 
     active.addAll(await runClients(initialIds, perClientTimeout));
+    if (remaining() <= Duration.zero) {
+      throw KMEPException(
+        KMEPErrorCode.timeout,
+        'Stream extraction budget exhausted while contacting clients',
+      );
+    }
 
     var restFetched = false;
     Future<void> fetchRest() async {
       if (restFetched || restIds.isEmpty) return;
       restFetched = true;
       if (sessionInvalidated) {
-        try {
-          meta = await refreshMetaFor?.call(videoId) ?? meta;
-        } catch (_) {}
+        final left = remaining();
+        if (left > Duration.zero && refreshMetaFor != null) {
+          try {
+            meta = await refreshMetaFor!(videoId).timeout(left) ?? meta;
+          } catch (_) {}
+        }
         sessionInvalidated = false;
       }
-      final remaining = totalBudget - stopwatch.elapsed;
-      if (remaining <= Duration.zero) return;
-      final timeout =
-          remaining < perClientTimeout ? remaining : perClientTimeout;
+      final left = remaining();
+      if (left <= Duration.zero) return;
+      final timeout = left < perClientTimeout ? left : perClientTimeout;
       active.addAll(await runClients(restIds, timeout));
     }
 
-    final checker = _RangeChecker(
-      config,
-      httpClientFactory,
-      Duration(milliseconds: config.rangeTimeoutMs),
-    );
-
     try {
       for (var round = 0; round < 2; round++) {
-        final drafts = _buildCandidates(active);
-        final valid = <StreamBundleCandidate>[];
-        var needRest = false;
-
-        for (final draft in drafts) {
-          final canRequestRest =
-              valid.isEmpty && !restFetched && restIds.isNotEmpty;
-          final outcome = await _validateDraft(
-            draft,
-            active: active,
-            checker: checker,
-            visitorData: meta?.visitorData,
-            validateRange: validateRange,
-            canRequestRest: canRequestRest,
-          );
-          if (outcome.needRest) {
-            needRest = true;
-            break;
-          }
-          if (outcome.candidate != null) {
-            valid.add(outcome.candidate!);
-          }
-        }
-
-        if (needRest && !restFetched) {
-          await fetchRest();
-          continue;
-        }
-
-        if (valid.isEmpty && !restFetched && restIds.isNotEmpty) {
-          await fetchRest();
-          continue;
-        }
-
-        if (valid.isEmpty) {
+        if (remaining() <= Duration.zero) {
           throw KMEPException(
-            KMEPErrorCode.unavailable,
-            'No Range-validated stream candidates: $errors',
+            KMEPErrorCode.timeout,
+            'Stream extraction budget exhausted',
+          );
+        }
+        final drafts = _buildCandidates(active);
+        if (drafts.isEmpty) {
+          if (!restFetched && restIds.isNotEmpty) {
+            await fetchRest();
+            if (remaining() <= Duration.zero) {
+              throw KMEPException(
+                KMEPErrorCode.timeout,
+                'Stream extraction budget exhausted',
+              );
+            }
+            continue;
+          }
+          throw KMEPException(
+            KMEPErrorCode.noStreams,
+            'No stream candidates: $errors',
           );
         }
 
-        return _buildBundle(videoId, valid, active, errors);
+        var restarted = false;
+        const batchSize = 2;
+        for (var start = 0; start < drafts.length; start += batchSize) {
+          if (remaining() <= Duration.zero) {
+            throw KMEPException(
+              KMEPErrorCode.timeout,
+              'Stream extraction budget exhausted during Range checks',
+            );
+          }
+          final end = start + batchSize > drafts.length
+              ? drafts.length
+              : start + batchSize;
+          final batch = drafts.sublist(start, end);
+          final canRequestRest = !restFetched && restIds.isNotEmpty;
+          final outcomes = List<_CandidateOutcome?>.filled(batch.length, null);
+          final firstValid = Completer<void>();
+          final tasks = <Future<void>>[];
+          for (var bi = 0; bi < batch.length; bi++) {
+            final draft = batch[bi];
+            tasks.add(() async {
+              try {
+                final outcome = await _validateDraft(
+                  draft,
+                  active: active,
+                  checker: checker,
+                  visitorData: meta?.visitorData,
+                  validateRange: validateRange,
+                  canRequestRest: canRequestRest,
+                );
+                outcomes[bi] = outcome;
+                if (outcome.candidate != null && !firstValid.isCompleted) {
+                  firstValid.complete();
+                }
+              } catch (_) {
+                outcomes[bi] = const _CandidateOutcome();
+              }
+            }());
+          }
+
+          final waitAll = Future.wait(tasks);
+          await Future.any<void>([
+            waitAll,
+            firstValid.future,
+          ]);
+
+          final valid = <StreamBundleCandidate>[];
+          if (firstValid.isCompleted) {
+            // Give already-resolving siblings a chance to land so callers
+            // still receive alternate candidates from the same batch, then
+            // abort anything still in flight.
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+            checker.close();
+            for (final outcome in outcomes) {
+              final candidate = outcome?.candidate;
+              if (candidate != null) valid.add(candidate);
+            }
+            if (valid.isNotEmpty) {
+              return await _finalize(
+                videoId,
+                valid,
+                active,
+                errors,
+                meta: meta,
+                hl: hl,
+                gl: gl,
+                deadline: deadline,
+                holder: holder,
+              );
+            }
+          } else {
+            for (final outcome in outcomes) {
+              final candidate = outcome?.candidate;
+              if (candidate != null) valid.add(candidate);
+            }
+            if (valid.isNotEmpty) {
+              checker.close();
+              return await _finalize(
+                videoId,
+                valid,
+                active,
+                errors,
+                meta: meta,
+                hl: hl,
+                gl: gl,
+                deadline: deadline,
+                holder: holder,
+              );
+            }
+            final needRest = outcomes.any((o) => o?.needRest ?? false);
+            if (canRequestRest && needRest) {
+              await fetchRest();
+              if (remaining() <= Duration.zero) {
+                throw KMEPException(
+                  KMEPErrorCode.timeout,
+                  'Stream extraction budget exhausted',
+                );
+              }
+              restarted = true;
+              break;
+            }
+          }
+        }
+        if (restarted) continue;
+
+        if (!restFetched && restIds.isNotEmpty) {
+          await fetchRest();
+          if (remaining() <= Duration.zero) {
+            throw KMEPException(
+              KMEPErrorCode.timeout,
+              'Stream extraction budget exhausted',
+            );
+          }
+          continue;
+        }
+
+        throw KMEPException(
+          KMEPErrorCode.noStreams,
+          'No Range-validated stream candidates: $errors',
+        );
       }
 
       throw KMEPException(
-        KMEPErrorCode.unavailable,
-        'All extraction methods exhausted: $errors',
+        KMEPErrorCode.noStreams,
+        'All stream candidates exhausted: $errors',
       );
-    } finally {
-      checker.close();
+    } catch (e) {
+      if (e is KMEPException) rethrow;
+      throw KMEPException(
+        KMEPErrorCode.noStreams,
+        'Stream extraction failed: $e',
+      );
     }
   }
 
-  StreamBundle _buildBundle(
+  Future<StreamBundle> _finalize(
     String videoId,
     List<StreamBundleCandidate> valid,
     List<_ClientExtraction> active,
-    Map<String, String> errors,
-  ) {
+    Map<String, String> errors, {
+    required WatchPageMeta? meta,
+    required String hl,
+    required String gl,
+    required DateTime deadline,
+    required _BestBundleHolder holder,
+  }) async {
+    final bundle = await _buildBundle(
+      videoId,
+      valid,
+      active,
+      errors,
+      meta: meta,
+      hl: hl,
+      gl: gl,
+      deadline: deadline,
+      holder: holder,
+    );
+    holder.best = bundle;
+    return bundle;
+  }
+
+  Future<StreamBundle> _buildBundle(
+    String videoId,
+    List<StreamBundleCandidate> valid,
+    List<_ClientExtraction> active,
+    Map<String, String> errors, {
+    required WatchPageMeta? meta,
+    required String hl,
+    required String gl,
+    required DateTime deadline,
+    required _BestBundleHolder holder,
+  }) async {
     final best = valid.first;
     final servedBy =
         best.muxed?.client ?? best.video?.client ?? best.audio?.client;
@@ -241,38 +441,84 @@ class StreamBundleExtractor {
     metaSource ??= active.isNotEmpty ? active.first : null;
 
     final video = metaSource?.video;
-    final metadata = <String, dynamic>{
-      'clients': active.map((r) => r.clientId).toList(),
-      if (metaSource != null) ...{
-        'videoId': video!.videoId,
-        'title': video.title,
-        'description': video.description,
-        'durationSeconds': video.durationSeconds,
-        'viewCount': video.viewCount,
-        'channelId': video.channelId,
-        'channelName': video.channelName,
-        'channelAvatar': video.channelAvatar,
-        'thumbnails': video.thumbnails,
-        'tags': video.tags,
-        'category': video.category,
-        'publishDate': video.publishDate,
-        'isLive': video.isLive,
-        'videoDetails': metaSource.raw['videoDetails'],
-        'microformat': metaSource.raw['microformat'],
-      },
-      'errors': errors,
-    };
+    var thumbnail = metaSource?.thumbnailUrl ?? '';
+    if (thumbnail.isEmpty && metaSource != null) {
+      thumbnail = thumbnailUrlFromInnerTubeResponse(metaSource.raw);
+    }
+    var authorAvatar = metaSource?.authorAvatarUrl ?? '';
+    final playerHasAvatar = authorAvatar.isNotEmpty;
+    if (authorAvatar.isEmpty && metaSource != null) {
+      authorAvatar = authorAvatarUrlFromInnerTubeResponse(metaSource.raw);
+    }
+    final videoAvatar = normalizeHttpUrl(video?.channelAvatar);
+    final watchAvatar = normalizeHttpUrl(meta?.channelAvatar);
+    final fallbackAvatar = videoAvatar.isNotEmpty ? videoAvatar : watchAvatar;
 
-    return StreamBundle(
-      videoId: video?.videoId ?? videoId,
-      title: video?.title ?? '',
-      channelName: video?.channelName ?? '',
-      duration: video?.durationSeconds ?? 0,
-      isLive: video?.isLive ?? false,
-      candidates: valid,
-      metadata: metadata,
-      servedBy: servedBy,
-    );
+    Map<String, dynamic> buildMetadata() => <String, dynamic>{
+          'clients': active.map((r) => r.clientId).toList(),
+          if (metaSource != null) ...{
+            'videoId': video!.videoId,
+            'title': video.title,
+            'description': video.description,
+            'durationSeconds': video.durationSeconds,
+            'viewCount': video.viewCount,
+            'channelId': video.channelId,
+            'channelName': video.channelName,
+            'channelAvatar': video.channelAvatar,
+            'thumbnails': video.thumbnails,
+            'tags': video.tags,
+            'category': video.category,
+            'publishDate': video.publishDate,
+            'isLive': video.isLive,
+            'videoDetails': metaSource.raw['videoDetails'],
+            'microformat': metaSource.raw['microformat'],
+          },
+          'thumbnailUrl': thumbnail.isEmpty ? null : thumbnail,
+          'authorAvatarUrl': authorAvatar.isNotEmpty
+              ? authorAvatar
+              : (fallbackAvatar.isEmpty ? null : fallbackAvatar),
+          'errors': errors,
+        };
+
+    StreamBundle build() => StreamBundle(
+          videoId: video?.videoId ?? videoId,
+          title: video?.title ?? '',
+          channelName: video?.channelName ?? '',
+          duration: video?.durationSeconds ?? 0,
+          isLive: video?.isLive ?? false,
+          candidates: valid,
+          metadata: buildMetadata(),
+          servedBy: servedBy,
+        );
+
+    var bundle = build();
+    holder.best = bundle;
+
+    // Next/player are the primary source for cover/avatar metadata; when
+    // the player response lacks the owner avatar (typical), ask /next.
+    if (metaSource != null && (thumbnail.isEmpty || !playerHasAvatar)) {
+      final left = deadline.difference(DateTime.now());
+      if (left > Duration.zero) {
+        final nextTimeout = left < const Duration(seconds: 2)
+            ? left
+            : const Duration(seconds: 2);
+        try {
+          final nextClient = clientFor(metaSource.clientId);
+          final next = await nextClient
+              .fetchNext(videoId, hl: hl, gl: gl)
+              .timeout(nextTimeout);
+          if (thumbnail.isEmpty) {
+            thumbnail = thumbnailUrlFromInnerTubeResponse(next);
+          }
+          if (authorAvatar.isEmpty) {
+            authorAvatar = authorAvatarUrlFromInnerTubeResponse(next);
+          }
+          bundle = build();
+          holder.best = bundle;
+        } catch (_) {}
+      }
+    }
+    return bundle;
   }
 
   Future<_ClientExtraction> _extractClient(
@@ -373,6 +619,8 @@ class StreamBundleExtractor {
       video: video,
       tracks: tracks,
       raw: raw,
+      thumbnailUrl: thumbnailUrlFromInnerTubeResponse(raw),
+      authorAvatarUrl: authorAvatarUrlFromInnerTubeResponse(raw),
     );
   }
 
@@ -678,9 +926,17 @@ class StreamBundleExtractor {
       return needVideo ? _compareVideo(a, b) : _compareAudio(a, b);
     });
 
-    for (final alt in pool) {
-      if (await checker.check(alt.track, visitorData)) {
-        return alt;
+    const replacementBatch = 2;
+    for (var start = 0; start < pool.length; start += replacementBatch) {
+      final end = start + replacementBatch > pool.length
+          ? pool.length
+          : start + replacementBatch;
+      final batch = pool.sublist(start, end);
+      final results = await Future.wait([
+        for (final alt in batch) checker.check(alt.track, visitorData),
+      ]);
+      for (var i = 0; i < batch.length; i++) {
+        if (results[i]) return batch[i];
       }
     }
     return null;
@@ -806,17 +1062,25 @@ class StreamBundleExtractor {
   }
 }
 
+class _BestBundleHolder {
+  StreamBundle? best;
+}
+
 class _ClientExtraction {
   final String clientId;
   final VideoInfo video;
   final List<_TrackRef> tracks;
   final Map<String, dynamic> raw;
+  final String thumbnailUrl;
+  final String authorAvatarUrl;
 
   const _ClientExtraction({
     required this.clientId,
     required this.video,
     required this.tracks,
     required this.raw,
+    this.thumbnailUrl = '',
+    this.authorAvatarUrl = '',
   });
 }
 
@@ -867,23 +1131,101 @@ class _CandidateOutcome {
   const _CandidateOutcome({this.candidate, this.needRest = false});
 }
 
+class _Cancelled {
+  const _Cancelled();
+}
+
+class _TimedOut {
+  const _TimedOut();
+}
+
+class _ActiveRange {
+  final String key;
+  final Completer<void> _cancel = Completer<void>();
+  StreamSubscription<List<int>>? sub;
+
+  _ActiveRange(this.key);
+
+  Future<void> get cancelled => _cancel.future;
+  bool get isCancelled => _cancel.isCompleted;
+
+  void cancel() {
+    if (!_cancel.isCompleted) _cancel.complete();
+    final activeSub = sub;
+    sub = null;
+    if (activeSub != null) {
+      try {
+        activeSub.cancel();
+      } catch (_) {}
+    }
+  }
+}
+
 class _RangeChecker {
+  static const int maxConcurrent = 4;
+
   final RemoteConfig config;
   final http.Client _client;
   final bool _ownsClient;
   final Duration timeout;
   final Map<String, Future<bool>> _cache = {};
+  final Set<_ActiveRange> _active = {};
+  final Queue<Completer<void>> _waiters = Queue<Completer<void>>();
+  int _running = 0;
+  int _generation = 0;
+  bool _closed = false;
 
   _RangeChecker(this.config, http.Client Function()? factory, this.timeout)
       : _ownsClient = factory == null,
         _client = factory != null ? factory() : http.Client();
 
   Future<bool> check(StreamTrack track, String? visitorData) {
+    if (_closed) return Future.value(false);
     final key = '${track.client}|${track.url}';
-    return _cache.putIfAbsent(key, () => _doCheck(track, visitorData));
+    return _cache.putIfAbsent(key, () => _runQueued(track, visitorData, key));
   }
 
-  Future<bool> _doCheck(StreamTrack track, String? visitorData) async {
+  Future<bool> _runQueued(
+      StreamTrack track, String? visitorData, String key) async {
+    final generation = _generation;
+    final acquired = await _acquire(generation);
+    if (!acquired) return false;
+    try {
+      final handle = _ActiveRange(key);
+      _active.add(handle);
+      try {
+        return await _doCheck(track, visitorData, handle);
+      } finally {
+        _active.remove(handle);
+      }
+    } finally {
+      _release();
+    }
+  }
+
+  Future<bool> _acquire(int generation) async {
+    while (true) {
+      if (_closed || generation != _generation) return false;
+      if (_running < maxConcurrent) {
+        _running++;
+        return true;
+      }
+      final waiter = Completer<void>();
+      _waiters.add(waiter);
+      await waiter.future;
+    }
+  }
+
+  void _release() {
+    if (_running > 0) _running--;
+    if (_waiters.isNotEmpty) {
+      final waiter = _waiters.removeFirst();
+      if (!waiter.isCompleted) waiter.complete();
+    }
+  }
+
+  Future<bool> _doCheck(
+      StreamTrack track, String? visitorData, _ActiveRange handle) async {
     final uri = Uri.tryParse(track.url);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
@@ -894,12 +1236,62 @@ class _RangeChecker {
       track.client,
       overrides: config.clientOverrides,
     );
-    final request = http.Request('GET', uri);
+
+    // First MiB: catches streams that reject/redirect/403 on a 1 MiB range.
+    final firstOk = await _probeRange(
+      uri,
+      cfg,
+      visitorData,
+      handle,
+      rangeHeader: 'bytes=0-1048575',
+      validatePrefix: true,
+      allow416: false,
+    );
+    if (!firstOk) return false;
+
+    final mime = track.mimeType.toLowerCase();
+    final lowerUrl = track.url.toLowerCase();
+    final isHls = mime.contains('mpegurl') ||
+        lowerUrl.contains('.m3u8') ||
+        lowerUrl.contains('m3u8');
+    if (isHls) return true;
+
+    // Second MiB: catches streams (ANDROID_VR) that serve ~1 MiB then 403.
+    // Skip only when metadata proves the file is <= 1 MiB.
+    final knownSize = track.contentLength;
+    if (knownSize != null && knownSize > 0 && knownSize <= 1048576) {
+      return true;
+    }
+    return _probeRange(
+      uri,
+      cfg,
+      visitorData,
+      handle,
+      rangeHeader: 'bytes=1048576-1049599',
+      validatePrefix: false,
+      allow416: true,
+    );
+  }
+
+  Future<bool> _probeRange(
+    Uri uri,
+    InnerTubeClientConfig cfg,
+    String? visitorData,
+    _ActiveRange handle, {
+    required String rangeHeader,
+    required bool validatePrefix,
+    required bool allow416,
+  }) async {
+    final request = http.AbortableRequest(
+      'GET',
+      uri,
+      abortTrigger: handle.cancelled,
+    );
     request.headers.addAll({
       'User-Agent': cfg.userAgent,
       'Origin': 'https://www.youtube.com',
       'Referer': 'https://www.youtube.com/',
-      'Range': 'bytes=0-1023',
+      'Range': rangeHeader,
       'Accept': '*/*',
     });
     if (cfg.headerClientName != null) {
@@ -910,12 +1302,21 @@ class _RangeChecker {
       request.headers['X-Goog-Visitor-Id'] = visitorData;
     }
 
-    http.StreamedResponse resp;
+    Object? result;
     try {
-      resp = await _client.send(request).timeout(timeout);
+      result = await Future.any<Object?>([
+        _client.send(request),
+        handle.cancelled.then((_) => const _Cancelled()),
+      ]).timeout(timeout, onTimeout: () {
+        handle.cancel();
+        return const _TimedOut();
+      });
     } catch (_) {
+      handle.cancel();
       return false;
     }
+    if (result is! http.StreamedResponse) return false;
+    final resp = result;
 
     try {
       final Uri? finalUri = resp is http.BaseResponseWithUrl
@@ -924,6 +1325,10 @@ class _RangeChecker {
       if (finalUri != null && _isConsent(finalUri.toString())) {
         await _discard(resp);
         return false;
+      }
+      if (allow416 && resp.statusCode == 416) {
+        await _discard(resp);
+        return true;
       }
       if (resp.statusCode == 403) {
         await _discard(resp);
@@ -945,8 +1350,9 @@ class _RangeChecker {
         return false;
       }
 
-      final prefix = await _readPrefix(resp);
-      if (prefix != null) {
+      final prefix = await _readPrefix(resp, handle);
+      if (handle.isCancelled) return false;
+      if (validatePrefix && prefix != null) {
         final lower = prefix.trimLeft().toLowerCase();
         if (lower.startsWith('<') ||
             lower.contains('<!doctype html') ||
@@ -961,17 +1367,46 @@ class _RangeChecker {
     }
   }
 
-  Future<String?> _readPrefix(http.StreamedResponse resp) async {
+  Future<String?> _readPrefix(
+      http.StreamedResponse resp, _ActiveRange handle) async {
     if (resp.contentLength == 0) {
       await _discard(resp);
       return null;
     }
+    final completer = Completer<String?>();
+    late StreamSubscription<List<int>> subscription;
+    void finish(String? value) {
+      if (!completer.isCompleted) completer.complete(value);
+    }
+
+    subscription = resp.stream.listen((chunk) {
+      final limited = chunk.length > 1024 ? chunk.sublist(0, 1024) : chunk;
+      finish(utf8.decode(limited, allowMalformed: true));
+      subscription.cancel();
+    }, onError: (_, __) {
+      finish(null);
+    }, onDone: () {
+      finish(null);
+    }, cancelOnError: true);
+    handle.sub = subscription;
+
     try {
-      final bytes = await resp.stream.first.timeout(timeout);
-      final limited = bytes.length > 1024 ? bytes.sublist(0, 1024) : bytes;
-      return utf8.decode(limited, allowMalformed: true);
-    } on StateError {
+      final result = await Future.any<Object?>([
+        completer.future,
+        handle.cancelled.then((_) => const _Cancelled()),
+      ]).timeout(timeout, onTimeout: () {
+        handle.cancel();
+        return const _TimedOut();
+      });
+      if (result is _Cancelled || result is _TimedOut) return null;
+      return result as String?;
+    } catch (_) {
       return null;
+    } finally {
+      handle.sub = null;
+      try {
+        await subscription.cancel();
+      } catch (_) {}
     }
   }
 
@@ -991,7 +1426,26 @@ class _RangeChecker {
     } catch (_) {}
   }
 
+  void cancelAll() {
+    _generation++;
+    for (final handle in List<_ActiveRange>.of(_active)) {
+      handle.cancel();
+    }
+    _active.clear();
+    while (_waiters.isNotEmpty) {
+      final waiter = _waiters.removeFirst();
+      if (!waiter.isCompleted) waiter.complete();
+    }
+  }
+
   void close() {
-    if (_ownsClient) _client.close();
+    if (_closed) return;
+    _closed = true;
+    cancelAll();
+    if (_ownsClient) {
+      try {
+        _client.close();
+      } catch (_) {}
+    }
   }
 }

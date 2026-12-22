@@ -157,6 +157,20 @@ class StreamBundle {
   Duration get durationAsDuration => Duration(seconds: duration);
   StreamBundleCandidate? get best =>
       candidates.isEmpty ? null : candidates.first;
+
+  /// Best available video thumbnail/cover URL (highest resolution
+  /// reported by InnerTube player/next), or null when unavailable.
+  String? get thumbnailUrl {
+    final value = metadata['thumbnailUrl'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  /// Channel/author avatar URL (from InnerTube player/next, with watch
+  /// metadata fallback), or null when unavailable.
+  String? get authorAvatarUrl {
+    final value = metadata['authorAvatarUrl'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
 }
 
 class VideoInfo {
@@ -433,7 +447,6 @@ class KMEPException implements Exception {
   @override
   String toString() => 'KMEPException($code, client=$clientId): $message';
 }
-
 
 /// Direct playable download links derived from a [StreamBundle]: either
 /// a muxed URL, or separate best video-only / audio-only URLs.

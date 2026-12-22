@@ -64,15 +64,8 @@ class RemoteConfig {
   final Map<String, Map<String, dynamic>> clientOverrides;
 
   const RemoteConfig({
-    this.kmepVersion = '0.4.0',
-    this.clientPriority = const [
-      'VISIONOS',
-      'ANDROID_VR',
-      'WEB',
-      'IOS',
-      'WEB_SAFARI',
-      'TV'
-    ],
+    this.kmepVersion = '0.4.2',
+    this.clientPriority = const ['VISIONOS', 'IOS', 'WEB', 'WEB_SAFARI', 'TV'],
     this.enableEmbeddedYtdlp = true,
     this.backendEndpoint,
     this.backendTimeoutMs = 5000,
@@ -84,9 +77,9 @@ class RemoteConfig {
     this.targetMinHeight = 1080,
     this.parallelClientCount = 3,
     this.clientTimeoutMs = 5000,
-    this.totalBudgetMs = 18000,
+    this.totalBudgetMs = 15000,
     this.rangeTimeoutMs = 4000,
-    this.fallbackNoPoClients = const ['ANDROID_VR', 'IOS', 'TV'],
+    this.fallbackNoPoClients = const ['IOS', 'TV'],
     this.circuitBreakerThreshold = 3,
     this.circuitBreakerCooldownMs = 420000,
     this.bundleCacheTtlMinutes = 45,
@@ -114,9 +107,9 @@ class RemoteConfig {
       featureFlags[name] ?? defaultValue;
 
   factory RemoteConfig.fromJson(Map<String, dynamic> json) => RemoteConfig(
-        kmepVersion: json['kmep_version'] as String? ?? '0.4.0',
+        kmepVersion: json['kmep_version'] as String? ?? '0.4.2',
         clientPriority: (json['client_priority'] as List?)?.cast<String>() ??
-            const ['VISIONOS', 'ANDROID_VR', 'WEB', 'IOS', 'WEB_SAFARI', 'TV'],
+            const ['VISIONOS', 'IOS', 'WEB', 'WEB_SAFARI', 'TV'],
         enableEmbeddedYtdlp: json['enable_embedded_ytdlp'] as bool? ?? true,
         backendEndpoint: json['backend_endpoint'] as String?,
         backendTimeoutMs: (json['backend_timeout_ms'] as num?)?.toInt() ?? 5000,
@@ -131,11 +124,11 @@ class RemoteConfig {
         parallelClientCount:
             (json['parallel_client_count'] as num?)?.toInt() ?? 3,
         clientTimeoutMs: (json['client_timeout_ms'] as num?)?.toInt() ?? 5000,
-        totalBudgetMs: (json['total_budget_ms'] as num?)?.toInt() ?? 18000,
+        totalBudgetMs: (json['total_budget_ms'] as num?)?.toInt() ?? 15000,
         rangeTimeoutMs: (json['range_timeout_ms'] as num?)?.toInt() ?? 4000,
         fallbackNoPoClients:
             (json['fallback_no_pot_clients'] as List?)?.cast<String>() ??
-                const ['ANDROID_VR', 'IOS', 'TV'],
+                const ['IOS', 'TV'],
         circuitBreakerThreshold:
             (json['circuit_breaker_threshold'] as num?)?.toInt() ?? 3,
         circuitBreakerCooldownMs:
@@ -297,8 +290,7 @@ class RemoteConfigLoader {
     final maybeConfig = decoded['config'];
     if (maybeConfig is Map) {
       return (
-        config:
-            RemoteConfig.fromJson(maybeConfig.cast<String, dynamic>()),
+        config: RemoteConfig.fromJson(maybeConfig.cast<String, dynamic>()),
         fetchedAt: at,
       );
     }

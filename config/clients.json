@@ -1,21 +1,19 @@
 {
-  "kmep_version": "0.4.0",
+  "kmep_version": "0.4.2",
   "client_priority": [
     "VISIONOS",
-    "ANDROID_VR",
-    "WEB",
     "IOS",
+    "WEB",
     "WEB_SAFARI",
     "TV"
   ],
   "fallback_no_pot_clients": [
-    "ANDROID_VR",
     "IOS",
     "TV"
   ],
   "parallel_client_count": 3,
   "client_timeout_ms": 5000,
-  "total_budget_ms": 18000,
+  "total_budget_ms": 15000,
   "range_timeout_ms": 4000,
   "target_min_height": 1080,
   "max_retries_per_client": 2,

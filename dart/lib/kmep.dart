@@ -97,9 +97,14 @@ export 'src/core/remote_config.dart' show RemoteConfig, RemoteConfigLoader;
 export 'src/core/avatar_url.dart'
     show
         normalizeHttpUrl,
+        avatarUrlFromList,
+        avatarUrlFromAvatarNode,
         channelAvatarFromRenderer,
         channelAvatarFromLockup,
-        channelAvatarFromWatchHtml;
+        channelAvatarFromWatchHtml,
+        thumbnailUrlFromList,
+        thumbnailUrlFromInnerTubeResponse,
+        authorAvatarUrlFromInnerTubeResponse;
 export 'src/core/infra.dart';
 
 // ---- Lower-level building blocks (used internally by Kmep; exported for
