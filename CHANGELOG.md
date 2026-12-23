@@ -10,6 +10,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Multi-site support is explicitly out of scope for the 1.0 horizon.
 
+## [0.5.0] — 2026-12-23
+
+Stream-bundle release: parallel multi-client extraction with validated
+adaptive/muxed candidates, HLS fallback and cold retry on timeout.
+
+### Added
+
+- **Parallel stream-bundle pipeline** — top-priority clients are queried
+  concurrently, tracks are aggregated across clients, and up to three
+  validated muxed/adaptive candidates are returned in fallback order.
+- **Full track exposure** — muxed, video-only and audio-only candidates
+  (including 1080p+) are exposed for manual quality selection.
+- **HLS fallback** — VISIONOS HLS master is used when direct tracks are
+  rejected, with fallback to `IOS_PRODUCER` and then VISIONOS visitor retry.
+
+### Fixed
+
+- **Range validation** — open `Range: bytes=0-` and 1 MiB tail probes reject
+  streams that die after the first megabyte or return HTTP 403/HTML.
+- **VISIONOS 403/bot-check** — visitorData/session rotation and retry instead
+  of returning stale links.
+- **TIMEOUT handling** — a single cold retry without cached bundle, metadata,
+  PO-token or player.js state before surfacing `TIMEOUT`.
+- Metadata/avatar/thumbnail robustness and stricter HTTP(S) URL filtering.
+
 ## [0.3.1] — 2026-12-20
 
 Bugfix release: everything accumulated on main since 0.3.0 —
@@ -154,7 +179,8 @@ the on-device BotGuard PO token proof (R1/R2/R3 experiments).
   APK project, Python emergency-fallback backend prototype
   (`backend/`, unused by the library).
 
-[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/dipodev20/kmep/compare/v0.4.3...v0.5.0
 [0.3.1]: https://github.com/dipodev20/kmep/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dipodev20/kmep/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dipodev20/kmep/compare/v0.1.0...v0.2.0

@@ -171,21 +171,24 @@ that combination had no production-tested option before this.
 
 ## How to install and use KMEP
 
-**1. Depend on it** — published on pub.dev:
-
-```yaml
-dependencies:
-  kmep: ^0.3.1
-```
-
-(or via git, if you need unreleased changes:)
+**1. Depend on it.** Latest GitHub release is **v0.5.0** (tag `v0.5.0`).
+It is not yet published to pub.dev (pub.dev currently serves 0.3.1), so
+use the git tag for 0.5.0:
 
 ```yaml
 dependencies:
   kmep:
     git:
       url: https://github.com/dipodev20/kmep
+      ref: v0.5.0
       path: dart
+```
+
+For the older pub.dev release:
+
+```yaml
+dependencies:
+  kmep: ^0.3.1
 ```
 
 **2. Provide a JS runtime** (the one platform-specific piece — see
