@@ -418,7 +418,10 @@ class ExtractionOrchestrator {
     String hl = 'en',
     String gl = 'US',
   }) {
-    Future<StreamBundle> run() {
+    final key = 'bundle:$videoId:$hl:$gl:$validateRange';
+    final negativeKey = 'bundle_fail:$videoId:$hl:$gl:$validateRange';
+
+    Future<StreamBundle> attempt() {
       final extractor = StreamBundleExtractor(
         config: config,
         streamResolver: streamResolver,
@@ -438,9 +441,21 @@ class ExtractionOrchestrator {
       );
     }
 
+    Future<StreamBundle> run() async {
+      try {
+        return await attempt();
+      } on KMEPException catch (e) {
+        if (e.code != KMEPErrorCode.timeout) rethrow;
+        // One cold retry on TIMEOUT: drop cached bundle/metadata/session/PO
+        // for this video so the second attempt starts without stale state.
+        resultCache.remove(key, negativeKey: negativeKey);
+        await _invalidateSession(videoId);
+        streamResolver.invalidateSessionCache();
+        return attempt();
+      }
+    }
+
     if (!config.featureEnabled('cache_bundles')) return run();
-    final key = 'bundle:$videoId:$hl:$gl:$validateRange';
-    final negativeKey = 'bundle_fail:$videoId:$hl:$gl:$validateRange';
     return resultCache.memo(
       key,
       run,

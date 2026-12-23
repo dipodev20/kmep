@@ -12,6 +12,8 @@ void main() {
     required Future<http.Response> Function(http.Request req) handler,
     int totalBudgetMs = 15000,
     int rangeTimeoutMs = 4000,
+    WatchPageMetaProvider? metaProvider,
+    List<String> fallbackNoPoClients = const ['IOS_PRODUCER'],
   }) {
     final mock = MockClient(handler);
     return ExtractionOrchestrator(
@@ -19,13 +21,14 @@ void main() {
         clientPriority: priority,
         totalBudgetMs: totalBudgetMs,
         rangeTimeoutMs: rangeTimeoutMs,
+        fallbackNoPoClients: fallbackNoPoClients,
       ),
       cache: InMemoryCacheManager(),
       streamResolver: StreamResolver(
         jsRuntime: _NoopJs(),
         fetchPlayerJs: (_) async => '(function(g){})(_yt_player);',
       ),
-      watchPageMetaProvider: _Meta(),
+      watchPageMetaProvider: metaProvider ?? _Meta(),
       httpClientFactory: () => mock,
     );
   }
@@ -197,6 +200,63 @@ void main() {
     orchestrator.dispose();
   });
 
+  test('TIMEOUT retries once without cache and succeeds', () async {
+    var playerCalls = 0;
+    final meta = _CountingMeta();
+    final orchestrator = build(
+      priority: const ['ANDROID_VR'],
+      totalBudgetMs: 200,
+      rangeTimeoutMs: 5000,
+      metaProvider: meta,
+      fallbackNoPoClients: const [],
+      handler: (req) async {
+        if (req.method == 'GET') {
+          return http.Response.bytes(List.filled(16, 1), 206,
+              headers: {'content-type': 'video/mp4'});
+        }
+        if (req.url.path.endsWith('/player')) {
+          playerCalls++;
+          if (playerCalls == 1) return Completer<http.Response>().future;
+        }
+        return http.Response(jsonEncode(playerResponse()), 200);
+      },
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.videoId, 'vid1');
+    expect(playerCalls, 2);
+    expect(meta.calls, 2);
+    orchestrator.dispose();
+  });
+
+  test('TIMEOUT is retried only once then throws', () async {
+    var playerCalls = 0;
+    final meta = _CountingMeta();
+    final orchestrator = build(
+      priority: const ['ANDROID_VR'],
+      totalBudgetMs: 150,
+      rangeTimeoutMs: 5000,
+      metaProvider: meta,
+      fallbackNoPoClients: const [],
+      handler: (req) async {
+        if (req.method == 'GET') {
+          return http.Response.bytes(List.filled(16, 1), 206);
+        }
+        if (req.url.path.endsWith('/player')) playerCalls++;
+        return Completer<http.Response>().future;
+      },
+    );
+
+    await expectLater(
+      orchestrator.getPlayableStreams('vid1'),
+      throwsA(isA<KMEPException>()
+          .having((e) => e.code, 'code', KMEPErrorCode.timeout)),
+    );
+    expect(playerCalls, 2);
+    expect(meta.calls, 2);
+    orchestrator.dispose();
+  });
+
   test('all candidates dead -> NO_STREAMS error', () async {
     final orchestrator = build(
       priority: const ['ANDROID_VR'],
@@ -265,4 +325,18 @@ class _Meta implements WatchPageMetaProvider {
         playerJsUrl: 'https://example/base.js',
         visitorData: 'VISITOR',
       );
+}
+
+class _CountingMeta implements WatchPageMetaProvider {
+  int calls = 0;
+
+  @override
+  Future<WatchPageMeta?> fetch(String videoId) async {
+    calls++;
+    return const WatchPageMeta(
+      signatureTimestamp: 20000,
+      playerJsUrl: 'https://example/base.js',
+      visitorData: 'VISITOR',
+    );
+  }
 }
