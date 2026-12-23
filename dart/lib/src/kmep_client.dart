@@ -401,8 +401,7 @@ class Kmep {
     String videoId, {
     bool validateRange = true,
   }) async {
-    final links =
-        await getDownloadLinks(videoId, validateRange: validateRange);
+    final links = await getDownloadLinks(videoId, validateRange: validateRange);
     return [
       if (links.muxed != null) links.muxed!,
       if (links.video != null) links.video!,
@@ -438,8 +437,8 @@ class Kmep {
     return (candidate.bitrate ?? 0) > (current.bitrate ?? 0);
   }
 
-  /// Clears all in-memory response/bundle/negative caches.
-  void clearCache() => _orchestrator.resultCache.clear();
+  /// Clears all in-memory response/bundle/negative/metadata/session caches.
+  void clearCache() => _orchestrator.clearAllCaches();
 }
 
 /// Convenience alias for consumers referring to the facade as KmepClient.

@@ -279,9 +279,8 @@ class StreamBundleExtractor {
         }
         sessionInvalidated = false;
       }
-      final ids = restIds
-          .where((id) => !resetAttemptedClients.contains(id))
-          .toList();
+      final ids =
+          restIds.where((id) => !resetAttemptedClients.contains(id)).toList();
       if (ids.isEmpty) return;
       final left = remaining();
       if (left <= Duration.zero) return;
@@ -294,11 +293,63 @@ class StreamBundleExtractor {
     }
 
     var fallbackResetRetried = false;
+    const maxVisionosRetries = 3;
+    var visionosRetries = 0;
+
+    Future<void> retryVisionosWithNewVisitor() async {
+      // Discard every link from the dead VISIONOS issuance first.
+      active.removeWhere((r) => r.clientId == 'VISIONOS');
+      attemptRecords.remove('VISIONOS');
+      checker.invalidateClient('VISIONOS');
+      if (visionosRetries >= maxVisionosRetries) {
+        errors['VISIONOS'] = KMEPErrorCode.http403.name;
+        forceIosPo = true;
+        return;
+      }
+      if (remaining() <= Duration.zero) {
+        errors['VISIONOS'] = KMEPErrorCode.timeout.name;
+        forceIosPo = true;
+        return;
+      }
+      visionosRetries++;
+      forceIosPo = true;
+      errors.remove('VISIONOS');
+      final oldVisitor = meta?.visitorData;
+      WatchPageMeta? fresh;
+      final refresh = refreshMetaFor;
+      if (refresh != null) {
+        for (var i = 0; i < 3; i++) {
+          final left = remaining();
+          if (left <= Duration.zero) break;
+          try {
+            fresh = await refresh(videoId).timeout(left);
+          } catch (_) {
+            fresh = null;
+          }
+          final newVisitor = fresh?.visitorData;
+          if (fresh != null &&
+              (oldVisitor == null ||
+                  newVisitor == null ||
+                  newVisitor != oldVisitor)) {
+            break;
+          }
+        }
+      }
+      meta = fresh ?? meta;
+      final left = remaining();
+      if (left <= Duration.zero) {
+        errors['VISIONOS'] = KMEPErrorCode.timeout.name;
+        return;
+      }
+      final timeout = left < perClientTimeout ? left : perClientTimeout;
+      final retried = await runClients(const ['VISIONOS'], timeout);
+      active.addAll(retried);
+    }
+
     bool visionosReturnedStream() =>
         active.any((r) => r.clientId == 'VISIONOS' && r.tracks.isNotEmpty);
 
-    List<StreamBundleCandidate> orderValid(
-        List<StreamBundleCandidate> valid) {
+    List<StreamBundleCandidate> orderValid(List<StreamBundleCandidate> valid) {
       final ordered = [...valid]..sort((a, b) {
           final sa = _candidateSuspicious(a) ? 1 : 0;
           final sb = _candidateSuspicious(b) ? 1 : 0;
@@ -361,14 +412,12 @@ class StreamBundleExtractor {
           final batch = drafts.sublist(start, end);
           final canRequestRest = !restFetched && restIds.isNotEmpty;
           final outcomes = List<_CandidateOutcome?>.filled(batch.length, null);
-          final targetReached = Completer<void>();
-          var batchValid = 0;
           final tasks = <Future<void>>[];
           for (var bi = 0; bi < batch.length; bi++) {
             final draft = batch[bi];
             tasks.add(() async {
               try {
-                final outcome = await _validateDraft(
+                outcomes[bi] = await _validateDraft(
                   draft,
                   active: active,
                   checker: checker,
@@ -376,29 +425,26 @@ class StreamBundleExtractor {
                   validateRange: validateRange,
                   canRequestRest: canRequestRest,
                 );
-                outcomes[bi] = outcome;
-                if (outcome.candidate != null) {
-                  batchValid++;
-                  if (valid.length + batchValid >= targetValidated &&
-                      !targetReached.isCompleted) {
-                    targetReached.complete();
-                  }
-                }
               } catch (_) {
                 outcomes[bi] = const _CandidateOutcome();
               }
             }());
           }
 
-          final waitAll = Future.wait(tasks);
-          await Future.any<void>([
-            waitAll,
-            targetReached.future,
-          ]);
+          await Future.wait(tasks);
 
+          var visionosDead = false;
           for (final outcome in outcomes) {
+            if (outcome?.visionosDead403 == true) visionosDead = true;
             final candidate = outcome?.candidate;
             if (candidate != null) valid.add(candidate);
+          }
+
+          if (visionosDead) {
+            valid.clear();
+            restarted = true;
+            await retryVisionosWithNewVisitor();
+            break;
           }
 
           if (valid.length >= targetValidated) {
@@ -415,10 +461,6 @@ class StreamBundleExtractor {
               deadline: deadline,
               holder: holder,
             );
-          }
-
-          if (targetReached.isCompleted) {
-            continue;
           }
 
           final needRest = outcomes.any((o) => o?.needRest ?? false);
@@ -1002,7 +1044,12 @@ class StreamBundleExtractor {
 
     if (draft.muxed != null) {
       final result = await checker.check(draft.muxed!.track, visitorData);
-      if (!result.ok) return const _CandidateOutcome();
+      if (!result.ok) {
+        if (result.dead403 && draft.muxed!.track.client == 'VISIONOS') {
+          return const _CandidateOutcome(visionosDead403: true);
+        }
+        return const _CandidateOutcome();
+      }
       if (result.suspicious) draft.muxed!.suspicious = true;
       return _CandidateOutcome(candidate: draft.candidate);
     }
@@ -1023,6 +1070,13 @@ class StreamBundleExtractor {
     if (videoOk && checks[0].suspicious) video.suspicious = true;
     if (audioOk && checks[1].suspicious) audio.suspicious = true;
 
+    final visionosDead =
+        (!videoOk && checks[0].dead403 && video.track.client == 'VISIONOS') ||
+            (!audioOk && checks[1].dead403 && audio.track.client == 'VISIONOS');
+    if (visionosDead) {
+      return const _CandidateOutcome(visionosDead403: true);
+    }
+
     if (videoOk && audioOk) {
       return _CandidateOutcome(candidate: draft.candidate);
     }
@@ -1039,8 +1093,11 @@ class StreamBundleExtractor {
         checker: checker,
         visitorData: visitorData,
       );
-      if (replacement != null) {
-        video = replacement;
+      if (replacement.visionosDead403) {
+        return const _CandidateOutcome(visionosDead403: true);
+      }
+      if (replacement.track != null) {
+        video = replacement.track!;
         videoOk = true;
       }
     } else if (!audioOk) {
@@ -1052,8 +1109,11 @@ class StreamBundleExtractor {
         checker: checker,
         visitorData: visitorData,
       );
-      if (replacement != null) {
-        audio = replacement;
+      if (replacement.visionosDead403) {
+        return const _CandidateOutcome(visionosDead403: true);
+      }
+      if (replacement.track != null) {
+        audio = replacement.track!;
         audioOk = true;
       }
     }
@@ -1074,7 +1134,7 @@ class StreamBundleExtractor {
     return const _CandidateOutcome();
   }
 
-  Future<_TrackRef?> _findReplacement({
+  Future<_ReplacementOutcome> _findReplacement({
     required bool needVideo,
     required _TrackRef failed,
     required _TrackRef counterpart,
@@ -1114,13 +1174,18 @@ class StreamBundleExtractor {
         for (final alt in batch) checker.check(alt.track, visitorData),
       ]);
       for (var i = 0; i < batch.length; i++) {
+        if (results[i].dead403 && batch[i].track.client == 'VISIONOS') {
+          return const _ReplacementOutcome(visionosDead403: true);
+        }
+      }
+      for (var i = 0; i < batch.length; i++) {
         if (results[i].ok) {
           if (results[i].suspicious) batch[i].suspicious = true;
-          return batch[i];
+          return _ReplacementOutcome(track: batch[i]);
         }
       }
     }
-    return null;
+    return const _ReplacementOutcome();
   }
 
   static bool _durationsCompatible(_TrackRef a, _TrackRef b) {
@@ -1307,8 +1372,9 @@ class _TrackRef {
     this.approxDurationMs,
   });
 
-  StreamTrack get markedTrack =>
-      suspicious && !track.suspicious ? track.copyWith(suspicious: true) : track;
+  StreamTrack get markedTrack => suspicious && !track.suspicious
+      ? track.copyWith(suspicious: true)
+      : track;
 }
 
 class _CandidateDraft {
@@ -1342,8 +1408,20 @@ class _CandidateDraft {
 class _CandidateOutcome {
   final StreamBundleCandidate? candidate;
   final bool needRest;
+  final bool visionosDead403;
 
-  const _CandidateOutcome({this.candidate, this.needRest = false});
+  const _CandidateOutcome({
+    this.candidate,
+    this.needRest = false,
+    this.visionosDead403 = false,
+  });
+}
+
+class _ReplacementOutcome {
+  final _TrackRef? track;
+  final bool visionosDead403;
+
+  const _ReplacementOutcome({this.track, this.visionosDead403 = false});
 }
 
 class _Cancelled {
@@ -1379,11 +1457,17 @@ class _ActiveRange {
 class _RangeResult {
   final bool ok;
   final bool suspicious;
+  final bool dead403;
 
-  const _RangeResult({required this.ok, this.suspicious = false});
+  const _RangeResult({
+    required this.ok,
+    this.suspicious = false,
+    this.dead403 = false,
+  });
 
   static const fail = _RangeResult(ok: false);
   static const clean = _RangeResult(ok: true);
+  static const dead = _RangeResult(ok: false, dead403: true);
 }
 
 class _RangeChecker {
@@ -1408,6 +1492,13 @@ class _RangeChecker {
     if (_closed) return Future.value(_RangeResult.fail);
     final key = '${track.client}|${track.url}|${visitorData ?? ''}';
     return _cache.putIfAbsent(key, () => _runQueued(track, visitorData, key));
+  }
+
+  /// Drops cached Range results for one client (used after rotating
+  /// VISIONOS visitorData so a fresh issuance is probed again).
+  void invalidateClient(String clientId) {
+    final prefix = '$clientId|';
+    _cache.removeWhere((key, _) => key.startsWith(prefix));
   }
 
   Future<_RangeResult> _runQueued(
@@ -1462,6 +1553,17 @@ class _RangeChecker {
       overrides: config.clientOverrides,
     );
 
+    // Open-ended Range from the start: matches what ExoPlayer/Media3 sends
+    // on its first request. Some googlevideo issuances answer 206 to small
+    // bounded Range probes near the start but 403 here.
+    final openStart = await _probeOpenStart(
+      uri,
+      cfg,
+      visitorData,
+      handle,
+    );
+    if (!openStart.ok) return openStart;
+
     // First MiB: catches streams that reject/redirect/403 on a 1 MiB range.
     final first = await _probeRange(
       uri,
@@ -1474,20 +1576,28 @@ class _RangeChecker {
       validatePrefix: true,
       allow416: false,
     );
-    if (!first.ok) return _RangeResult.fail;
+    if (!first.ok) return first;
 
     final mime = track.mimeType.toLowerCase();
     final lowerUrl = track.url.toLowerCase();
     final isHls = mime.contains('mpegurl') ||
         lowerUrl.contains('.m3u8') ||
         lowerUrl.contains('m3u8');
-    if (isHls) return first;
+    if (isHls) {
+      return _RangeResult(
+        ok: true,
+        suspicious: openStart.suspicious || first.suspicious,
+      );
+    }
 
     // Second MiB: catches streams (ANDROID_VR) that serve ~1 MiB then 403.
     // Skip only when metadata proves the file is <= 1 MiB.
     final knownSize = track.contentLength;
     if (knownSize != null && knownSize > 0 && knownSize <= 1048576) {
-      return first;
+      return _RangeResult(
+        ok: true,
+        suspicious: openStart.suspicious || first.suspicious,
+      );
     }
     final second = await _probeRange(
       uri,
@@ -1500,11 +1610,115 @@ class _RangeChecker {
       validatePrefix: false,
       allow416: true,
     );
-    if (!second.ok) return _RangeResult.fail;
+    if (!second.ok) return second;
     return _RangeResult(
       ok: true,
-      suspicious: first.suspicious || second.suspicious,
+      suspicious: openStart.suspicious || first.suspicious || second.suspicious,
     );
+  }
+
+  Future<_RangeResult> _probeOpenStart(
+    Uri uri,
+    InnerTubeClientConfig cfg,
+    String? visitorData,
+    _ActiveRange handle,
+  ) async {
+    final request = http.AbortableRequest(
+      'GET',
+      uri,
+      abortTrigger: handle.cancelled,
+    );
+    request.headers.addAll({
+      'User-Agent': cfg.userAgent,
+      'Origin': 'https://www.youtube.com',
+      'Referer': 'https://www.youtube.com/',
+      'Range': 'bytes=0-',
+      'Accept': '*/*',
+    });
+    if (cfg.headerClientName != null) {
+      request.headers['X-YouTube-Client-Name'] = cfg.headerClientName!;
+      request.headers['X-YouTube-Client-Version'] = cfg.clientVersion;
+    }
+    if (visitorData != null && visitorData.isNotEmpty) {
+      request.headers['X-Goog-Visitor-Id'] = visitorData;
+    }
+
+    Object? result;
+    try {
+      result = await Future.any<Object?>([
+        _client.send(request),
+        handle.cancelled.then((_) => const _Cancelled()),
+      ]).timeout(timeout, onTimeout: () {
+        handle.cancel();
+        return const _TimedOut();
+      });
+    } catch (_) {
+      handle.cancel();
+      return _RangeResult.fail;
+    }
+    if (result is! http.StreamedResponse) return _RangeResult.fail;
+    final resp = result;
+
+    try {
+      final Uri? finalUri = resp is http.BaseResponseWithUrl
+          ? (resp as http.BaseResponseWithUrl).url
+          : resp.request?.url;
+      if (finalUri != null && _isConsent(finalUri.toString())) {
+        await _discard(resp);
+        return _RangeResult.fail;
+      }
+      if (resp.statusCode == 403) {
+        await _discard(resp);
+        return _RangeResult.dead;
+      }
+      if (resp.statusCode != 200 && resp.statusCode != 206) {
+        await _discard(resp);
+        return _RangeResult.fail;
+      }
+      final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
+      if (contentType.contains('text/html') ||
+          contentType.contains('application/xhtml')) {
+        await _discard(resp);
+        return _RangeResult.fail;
+      }
+      final location = resp.headers['location'];
+      if (location != null && _isConsent(location)) {
+        await _discard(resp);
+        return _RangeResult.fail;
+      }
+
+      var suspicious = false;
+      final acceptRanges = (resp.headers['accept-ranges'] ?? '').toLowerCase();
+      final contentRange = resp.headers['content-range'];
+      final contentLength = resp.headers['content-length'];
+      if (resp.statusCode == 200) {
+        if (!acceptRanges.contains('bytes')) suspicious = true;
+        final length = int.tryParse((contentLength ?? '').trim());
+        if (contentLength != null &&
+            contentLength.isNotEmpty &&
+            (length == null || length == 0)) {
+          await _discard(resp);
+          return _RangeResult.fail;
+        }
+      } else if (contentRange != null && contentRange.isNotEmpty) {
+        final cr = RegExp(r'bytes\s+(\d+)-(\d+)/(\d+|\*)', caseSensitive: false)
+            .firstMatch(contentRange);
+        if (cr == null || int.tryParse(cr.group(1)!) != 0) {
+          await _discard(resp);
+          return _RangeResult.fail;
+        }
+      }
+
+      // Headers are enough for the liveness check: cancel the body without
+      // buffering it.
+      try {
+        final sub = resp.stream.listen((_) {}, cancelOnError: true);
+        await sub.cancel();
+      } catch (_) {}
+      return _RangeResult(ok: true, suspicious: suspicious);
+    } catch (_) {
+      return _RangeResult.fail;
+    }
   }
 
   Future<_RangeResult> _probeRange(
@@ -1568,7 +1782,7 @@ class _RangeChecker {
       }
       if (resp.statusCode == 403) {
         await _discard(resp);
-        return _RangeResult.fail;
+        return _RangeResult.dead;
       }
       if (resp.statusCode != 200 && resp.statusCode != 206) {
         await _discard(resp);
@@ -1588,8 +1802,7 @@ class _RangeChecker {
 
       var suspicious = false;
       final expectedLength = rangeEnd - rangeStart + 1;
-      final acceptRanges =
-          (resp.headers['accept-ranges'] ?? '').toLowerCase();
+      final acceptRanges = (resp.headers['accept-ranges'] ?? '').toLowerCase();
       final contentRange = resp.headers['content-range'];
       final contentLength = resp.headers['content-length'];
 
@@ -1597,9 +1810,9 @@ class _RangeChecker {
         if (!acceptRanges.contains('bytes')) suspicious = true;
       } else {
         if (contentRange != null && contentRange.isNotEmpty) {
-          final cr = RegExp(r'bytes\s+(\d+)-(\d+)/(\d+|\*)',
-                  caseSensitive: false)
-              .firstMatch(contentRange);
+          final cr =
+              RegExp(r'bytes\s+(\d+)-(\d+)/(\d+|\*)', caseSensitive: false)
+                  .firstMatch(contentRange);
           if (cr == null) {
             await _discard(resp);
             return _RangeResult.fail;

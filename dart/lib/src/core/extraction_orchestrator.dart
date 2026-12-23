@@ -160,6 +160,25 @@ class ExtractionOrchestrator {
     }
   }
 
+  /// Clears result/metadata/session caches; used by hard refresh paths
+  /// (e.g. retry after ExoPlayer Source error) so a new visitorData can be
+  /// picked up and a fresh stream issuance requested.
+  void clearAllCaches() {
+    resultCache.clear();
+    _metaCache.clear();
+    _metaInFlight.clear();
+    _poTokenCache.clear();
+    _poInFlight.clear();
+    final metaProvider = watchPageMetaProvider;
+    if (metaProvider is CachedWatchPageMetaProvider) {
+      metaProvider.clear();
+    }
+    final poProvider = poTokenProvider;
+    if (poProvider is BotGuardJsPoTokenProvider) {
+      poProvider.clearSession();
+    }
+  }
+
   Future<WatchPageMeta?> _refreshMeta(String videoId) {
     _metaCache.remove(videoId);
     _metaInFlight.remove(videoId);
@@ -206,9 +225,8 @@ class ExtractionOrchestrator {
     final ranked = config.featureEnabled('circuit_breaker')
         ? clientHealth.rankClients(baseOrder)
         : baseOrder;
-    final fallbackOrder = config.fallbackNoPoClients
-        .where((id) => !ranked.contains(id))
-        .toList();
+    final fallbackOrder =
+        config.fallbackNoPoClients.where((id) => !ranked.contains(id)).toList();
     final clientOrder = [...ranked, ...fallbackOrder];
     var visionosFailed = false;
 

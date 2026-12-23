@@ -248,7 +248,8 @@ void main() {
       final second = await orchestrator.getPlayableStreams('vidcache');
       expect(second.candidates, hasLength(first.candidates.length));
       expect(playerCalls, 1);
-      expect(rangeCalls, 1);
+      // Open-ended bytes=0- probe + bounded first-MiB probe.
+      expect(rangeCalls, 2);
       orchestrator.dispose();
     });
 

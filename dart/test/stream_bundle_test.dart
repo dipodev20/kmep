@@ -14,17 +14,15 @@ void main() {
     PoTokenProvider? poTokenProvider,
     WatchPageMetaProvider? metaProvider,
     Map<String, Map<String, dynamic>> clientOverrides = const {},
-    Map<String, dynamic> Function(
-            String clientName, Map<String, dynamic> body)?
+    Map<String, dynamic> Function(String clientName, Map<String, dynamic> body)?
         playerWithBody,
   }) {
     final mock = MockClient((req) async {
       if (req.method == 'GET') return range(req);
       final body = jsonDecode(req.body) as Map<String, dynamic>;
       final name = body['context']['client']['clientName'] as String;
-      final payload = playerWithBody != null
-          ? playerWithBody(name, body)
-          : player!(name);
+      final payload =
+          playerWithBody != null ? playerWithBody(name, body) : player!(name);
       return http.Response(
         jsonEncode(payload),
         200,
@@ -106,8 +104,7 @@ void main() {
           _fmt(401, 'https://gv.example/avc1_2160',
               'video/mp4; codecs="avc1.640033"',
               height: 2160, width: 3840, bitrate: 8000000),
-          _fmt(248, 'https://gv.example/vp9_1080',
-              'video/webm; codecs="vp9"',
+          _fmt(248, 'https://gv.example/vp9_1080', 'video/webm; codecs="vp9"',
               height: 1080, width: 1920, bitrate: 4000000),
           _fmt(136, 'https://gv.example/avc1_720',
               'video/mp4; codecs="avc1.4d401f"',
@@ -118,8 +115,7 @@ void main() {
           _fmt(140, 'https://gv.example/aac_140',
               'audio/mp4; codecs="mp4a.40.2"',
               bitrate: 128000),
-          _fmt(251, 'https://gv.example/opus_251',
-              'audio/webm; codecs="opus"',
+          _fmt(251, 'https://gv.example/opus_251', 'audio/webm; codecs="opus"',
               bitrate: 160000),
         ],
       ),
@@ -158,14 +154,12 @@ void main() {
     final orchestrator = build(
       priority: const ['VISIONOS'],
       player: (_) => _response(adaptive: [
-        _fmt(248, 'https://gv.example/vp9_1080',
-            'video/webm; codecs="vp9"',
+        _fmt(248, 'https://gv.example/vp9_1080', 'video/webm; codecs="vp9"',
             height: 1080, width: 1920, bitrate: 4000000),
         _fmt(136, 'https://gv.example/avc1_720',
             'video/mp4; codecs="avc1.4d401f"',
             height: 720, width: 1280, bitrate: 2000000),
-        _fmt(140, 'https://gv.example/aac_140',
-            'audio/mp4; codecs="mp4a.40.2"',
+        _fmt(140, 'https://gv.example/aac_140', 'audio/mp4; codecs="mp4a.40.2"',
             bitrate: 128000),
       ]),
       range: (req) async => http.Response.bytes(List.filled(16, 1), 206,
@@ -205,7 +199,10 @@ void main() {
         if (req.url.toString().contains('audioA403')) {
           return http.Response('forbidden', 403);
         }
-        expect(req.headers['range'], 'bytes=0-1048575');
+        expect(
+          req.headers['range'],
+          anyOf('bytes=0-', 'bytes=0-1048575', 'bytes=1048576-1049599'),
+        );
         expect(req.headers['origin'], 'https://www.youtube.com');
         expect(req.headers['referer'], 'https://www.youtube.com/');
         expect(req.headers['x-goog-visitor-id'], 'VISITOR');
@@ -384,6 +381,7 @@ void main() {
     final bundle = await orchestrator.getPlayableStreams('vid1');
     expect(bundle.servedBy, 'VISIONOS');
     expect(ranges, [
+      'bytes=0-',
       'bytes=0-1048575',
       'bytes=1048576-1049599',
     ]);
@@ -569,6 +567,13 @@ void main() {
           return http.Response.bytes(List.filled(16, 1), 200,
               headers: {'content-type': 'video/mp4'});
         }
+        if (range == 'bytes=0-') {
+          return http.Response.bytes(List.filled(16, 1), 206, headers: {
+            'content-type': 'video/mp4',
+            'accept-ranges': 'bytes',
+            'content-range': 'bytes 0-4999999/5000000',
+          });
+        }
         final startEnd = range.replaceFirst('bytes=', '').split('-');
         final start = int.parse(startEnd[0]);
         final end = int.parse(startEnd[1]);
@@ -592,7 +597,107 @@ void main() {
     orchestrator.dispose();
   });
 
-  test('suspicious stream is still returned but flagged when it is the only one',
+  test('VISIONOS bytes=0- 403 is rejected even when bounded Range returns 206',
+      () async {
+    final ranges = <String>[];
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => _response(formats: [
+        _fmt(18, 'https://gv.example/open-dead',
+            'video/mp4; codecs="avc1.4, mp4a.4"',
+            height: 360, bitrate: 500000),
+      ]),
+      range: (req) async {
+        final range = req.headers['range'] ?? '';
+        ranges.add(range);
+        if (range == 'bytes=0-') {
+          return http.Response('forbidden', 403);
+        }
+        final startEnd = range.replaceFirst('bytes=', '').split('-');
+        final start = int.parse(startEnd[0]);
+        final end = int.parse(startEnd[1]);
+        return http.Response.bytes(List.filled(16, 1), 206, headers: {
+          'content-type': 'video/mp4',
+          'accept-ranges': 'bytes',
+          'content-range': 'bytes $start-$end/5000000',
+          'content-length': '${end - start + 1}',
+        });
+      },
+    );
+
+    await expectLater(
+      orchestrator.getPlayableStreams('vid1'),
+      throwsA(isA<KMEPException>()
+          .having((e) => e.code, 'code', KMEPErrorCode.noStreams)),
+    );
+    expect(ranges, contains('bytes=0-'));
+    orchestrator.dispose();
+  });
+
+  test('VISIONOS 403 on bytes=0- rotates visitorData and recovers itself',
+      () async {
+    var metaFetches = 0;
+    final visionosVisitors = <String?>[];
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      metaProvider: _VisitingMeta(() {
+        metaFetches++;
+        return metaFetches == 1 ? 'VISITOR_OLD' : 'VISITOR_NEW';
+      }),
+      playerWithBody: (name, body) {
+        if (name != 'VISIONOS') return _response();
+        final visitor = body['context']['client']['visitorData'] as String?;
+        visionosVisitors.add(visitor);
+        if (visitor == 'VISITOR_NEW') {
+          return _response(formats: [
+            _fmt(18, 'https://gv.example/visionos-new',
+                'video/mp4; codecs="avc1.4, mp4a.4"',
+                height: 360, bitrate: 500000),
+          ]);
+        }
+        return _response(formats: [
+          _fmt(18, 'https://gv.example/visionos-old',
+              'video/mp4; codecs="avc1.4, mp4a.4"',
+              height: 360, bitrate: 500000),
+        ]);
+      },
+      range: (req) async {
+        if (req.headers['range'] == 'bytes=0-' &&
+            req.url.toString().contains('visionos-old')) {
+          return http.Response('forbidden', 403);
+        }
+        final range = req.headers['range'] ?? '';
+        if (range == 'bytes=0-') {
+          return http.Response.bytes(List.filled(16, 1), 206, headers: {
+            'content-type': 'video/mp4',
+            'accept-ranges': 'bytes',
+            'content-range': 'bytes 0-4999999/5000000',
+          });
+        }
+        final startEnd = range.replaceFirst('bytes=', '').split('-');
+        final start = int.parse(startEnd[0]);
+        final end = int.parse(startEnd[1]);
+        return http.Response.bytes(List.filled(16, 1), 206, headers: {
+          'content-type': 'video/mp4',
+          'accept-ranges': 'bytes',
+          'content-range': 'bytes $start-$end/5000000',
+          'content-length': '${end - start + 1}',
+        });
+      },
+    );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.servedBy, 'VISIONOS');
+    expect(
+        bundle.candidates.first.muxed?.url, 'https://gv.example/visionos-new');
+    expect(metaFetches, greaterThanOrEqualTo(2));
+    expect(visionosVisitors.first, 'VISITOR_OLD');
+    expect(visionosVisitors, contains('VISITOR_NEW'));
+    orchestrator.dispose();
+  });
+
+  test(
+      'suspicious stream is still returned but flagged when it is the only one',
       () async {
     final orchestrator = build(
       priority: const ['VISIONOS'],
