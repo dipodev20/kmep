@@ -2,14 +2,10 @@
   "kmep_version": "0.5.0",
   "client_priority": [
     "VISIONOS",
-    "IOS",
-    "WEB",
-    "WEB_SAFARI",
-    "TV"
+    "IOS_PRODUCER"
   ],
   "fallback_no_pot_clients": [
-    "IOS",
-    "TV"
+    "IOS_PRODUCER"
   ],
   "parallel_client_count": 3,
   "client_timeout_ms": 5000,

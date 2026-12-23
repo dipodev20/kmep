@@ -1,142 +1,76 @@
-# Contributing to KMEP
+# Contributing to KMEP / Как помочь проекту
 
-Thanks for wanting to help. This document covers the practical bits:
-setup, tests, code style, where things live, and how to pitch in
-without reverse-engineering YouTube from scratch.
+## Pull request consent / Согласие для pull request
 
-## The one document to read first
+**EN:** A pull request is accepted only with the author's written consent
+allowing the contribution to be used by the project author, including in the
+owner's closed-source applications. Do not open a pull request if you do not
+agree to these terms.
 
-**[docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md)** is the project's
-brain. It contains the full evidence trail — how the 98% success rate
-was measured, how the on-device PO token was proven, which clients are
-fragile and why, and what's already been tried and failed. Any PR
-that touches extraction logic should be consistent with what's
-documented there, and any new finding should end up there.
+**RU:** Pull request принимается только с письменным согласием автора на
+использование кода и в закрытых приложениях владельца. Если вы не согласны с
+этими условиями, не открывайте pull request.
 
-This applies double to AI agents working on this repo: AGENT_HANDOFF
-is your context. Skim the table of contents before editing anything
-in `dart/lib/src/`.
+## License / Лицензия
 
-## Repository layout
+By contributing you agree that your contributions are licensed under
+GPL-3.0-or-later, same as the rest of the project. The owner may additionally
+use accepted contributions in the owner's closed-source applications under the
+written consent above.
 
-```
-dart/                  the library (pure Dart package)
-  lib/kmep.dart        public export barrel — start here
-  lib/src/clients/     InnerTube client + per-client configs (the matrix)
-  lib/src/core/        orchestrator, PO tokens, cache, remote config
-  lib/src/resolvers/   player.js signature/n resolution
-  lib/src/search/      search + shorts feed
-  lib/src/channel/     channels + playlists
-  lib/src/comments/    comments + thread replies
-  lib/src/runtimes/    NodeProcessJsRuntime (server/CLI JS engine)
-  test/                unit tests (53) + live-response fixtures
-  tool/                live diagnostics & benchmarks (not public API)
-  example/             runnable end-to-end example
-flutter_integration/  WebViewJsRuntime for Flutter apps (+ tests)
-kmep_harness/         on-device smoke-test APK
-backend/              optional emergency yt-dlp fallback (unused by the lib)
-docs/                  AGENT_HANDOFF.md (evidence trail), IDEAS.md
-```
+Отправляя вклад, вы соглашаетесь, что он распространяется на условиях
+GPL-3.0-or-later, как и остальной проект. Владелец дополнительно может
+использовать принятый вклад в закрытых приложениях владельца на основании
+письменного согласия выше.
 
-## Setup
+## Repository layout / Структура
+
+- `dart/` — pure-Dart package (`lib/`, `test/`, `tool/`, `example/`).
+- `flutter_integration/` — WebView JS runtime for Flutter.
+- `kmep_harness/` — on-device smoke-test harness.
+- `backend/` — optional unused-by-library yt-dlp fallback prototype.
+- `docs/` — architecture, handoff and discoverability materials.
+
+## Setup / Настройка
 
 ```bash
 git clone https://github.com/dipodev20/kmep
 cd kmep/dart
 dart pub get
-dart analyze   # must report "No issues found!"
-dart test      # 53 tests, must all pass
+dart analyze
+dart test
 ```
 
-Flutter-side pieces:
+The workflow runs exactly these commands (`dart pub get`, `dart analyze`,
+`dart test`). Keep the suite green and do not disable checks or delete tests.
 
-```bash
-cd ../flutter_integration && flutter pub get && flutter test
-```
+## Current extraction defaults / Текущие клиенты
 
-## Before you open a PR
+Stream extraction defaults to **VISIONOS** (primary) and **IOS_PRODUCER**
+(fallback), with an **HLS fallback** from the same VISIONOS response before
+`IOS_PRODUCER` and a VISIONOS visitorData retry. Other InnerTube configs in
+`ClientRegistry` are legacy/experimental and are not the default priority
+order. Do not present legacy clients as production defaults in docs.
 
-1. `dart analyze` — zero issues (warnings included; the repo is kept lint-clean).
-2. `dart test` — all green.
-3. `dart format lib test example tool` — formatting is `dart format`
-   defaults, enforced by CI.
-4. New public API needs a doc comment explaining **when** to use it,
-   not just **what** it is. New extraction logic needs a unit test
-   against a recorded live fixture (see `test/fixtures/` — dump a real
-   response, trim it to the minimum, assert the parsed output).
+## Before opening a PR / Перед PR
 
-## How to add a new InnerTube client
+1. `dart analyze` — zero issues.
+2. `dart test` — all tests pass.
+3. `dart format lib test example tool`.
+4. New public API needs a doc comment; extraction changes need a test against
+   a recorded fixture or deterministic mock.
+5. Update `README.md`, `dart/README.md`, `llms.txt`, `CHANGELOG.md`,
+   `dart/CHANGELOG.md` and `docs/` when behavior or defaults change.
 
-Clients live in `dart/lib/src/clients/client_configs.dart` as
-`InnerTubeClientConfig` constants. To add one:
+## Reporting bugs / Баги
 
-1. Capture the client's context block, headers, version and UA from
-   a real client (yt-dlp's client research is the best public source;
-   `dart/tool/client_matrix*.js` shows the calibration harness).
-2. Add the config constant with honest flags:
-   `requiresPoToken`, `needsSignatureTimestamp`, `needsVisitorData`,
-   `supportsSabrOnly`, `maxQuality`, `noApiKey`.
-3. Add it to `ClientRegistry.all` **in the position the fallback
-   order should try it** — order is behavior, measure before guessing.
-4. Extend the orchestrator tests to cover the new client's shape.
-5. Document what it's good at (and what breaks it) in a comment on
-   the constant — the next maintainer will thank you.
+Include the method and arguments, expected vs actual result,
+`Kmep.lastPoTokenError` if PO tokens are involved, platform/runtime, and
+whether the same video works in yt-dlp or another client on the same network.
 
-Keep client versions overridable via `RemoteConfig` — never hardcode
-an assumption you wouldn't be able to fix over the air.
+## Code style / Стиль
 
-## Adding parsers (search renderers, comment shapes, …)
-
-YouTube A/B-tests renderer shapes, so parsers must be resilient:
-
-- Walk responses generically (see `_walk` in `channel_client.dart`)
-  rather than hardcoding paths.
-- Support both the current shape and the previous one when they
-  differ materially (see `comment_parser.dart` for the pattern:
-  `commentViewModel` + legacy `commentRenderer` fallback).
-- Pin behavior with a fixture test from a real recorded response.
-
-## Reporting bugs
-
-Open a GitHub issue with:
-
-- What you called (method + arguments), what you expected, what you got.
-- `Kmep.lastPoTokenError` output if PO tokens are involved — it's the
-  built-in diagnostic.
-- Your platform (Flutter/CLI), `JsRuntime` implementation, and
-  whether the video works on the same network in yt-dlp or NewPipe —
-  that distinguishes "our bug" from "YouTube IP reputation".
-
-Security-relevant findings (anything that would let you bypass rate
-limits or leak user data): please open an issue without the
-reproduction details first and we'll coordinate.
-
-## Code style
-
-- `dart format` defaults; no custom lint config beyond
-  `lints/recommended` + a couple of documented suppressions.
-- Comments explain **why**, not what. The repo mixes English (public
-  API, docs) and Russian (internal experiment notes) — new public
-  surface is English.
-- No comments narrating the obvious; the GPL header (see any file)
-  goes on every source file — copy it when creating one.
-
-## AI agents
-
-This repo is co-developed with AI agents and that's worked well —
-with three rules:
-
-1. Read `docs/AGENT_HANDOFF.md` before touching extraction logic.
-   It encodes months of live-traffic findings you cannot rediscover
-   from the code alone.
-2. Don't refactor the extraction core (`core/`, `clients/`,
-   `resolvers/`, `parsers/`) to make it "cleaner" — its shape is
-   load-bearing. Public-API polish (facade, docs, tests) is fair game.
-3. Verify live: `dart run tool/e2e_new.dart` and
-   `dart run example/example.dart` hit real YouTube from your machine.
-   If your network is bot-gated, say so in the PR instead of skipping.
-
-## License
-
-By contributing you agree your contributions are licensed under
-GPL-3.0-or-later, same as the rest of the project.
+- `dart format` defaults, `lints/recommended`.
+- Comments explain why, not what.
+- Public docs are kept in English and Russian where practical.
+- GPL header goes on every source file.

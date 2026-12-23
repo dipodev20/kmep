@@ -1,41 +1,31 @@
-# Идеи сверх исходной спецификации
+# Идеи и заметки / Ideas and notes
 
-## 1. Не хардкодить nsig/cipher-алгоритмы — выполнять весь player.js
+## Русский
 
-Изначально планировалось вычленять функцию расшифровки regex'ом и
-выполнять только её. Не сработало: актуальный player.js обфусцирует
-строковые литералы через таблицу с XOR-обфусцированными индексами —
-вырезанная функция без остального файла не может разрешить зависимости.
+- **Не хардкодить nsig/cipher** — выполнять весь `player.js` в JS-движке через
+  browser-shim; это дешевле и устойчивее, чем вырезать отдельные функции.
+- **Потоковый пайплайн вместо одного клиента** — VISIONOS (основной),
+  IOS_PRODUCER (запасной) и HLS-фолбэк из ответа VISIONOS; альтернативные
+  конфигурации InnerTube — только через явные `RemoteConfig` overrides.
+- **Range-валидация** — проверять `bytes=0-` и хвост, чтобы не отдавать
+  потоки, умирающие после первого мегабайта.
+- **Один холодный повтор при TIMEOUT** — сбрасывать кэш bundle/метаданных/
+  PO-токена/`player.js`; ошибку показывать только после второй неудачи.
+- **Backend** — необязательный прототип yt-dlp-фолбэка, библиотекой не
+  используется; не считать его частью основного пайплайна.
+- **Кэш и коды ошибок** — типизированные ошибки и LRU/TTL-кэш упрощают
+  тестирование и диагностику.
 
-Текущий подход: `StreamResolver` выполняет ВЕСЬ `player.js` в JS-движке
-через browser-shim (заглушки под window/document/navigator), один раз на
-файл, дальше вызывает уже готовую публичную функцию на `_yt_player` без
-повторной загрузки. Подтверждение извне: сам yt-dlp перешёл на такой же
-подход (см. их пакет yt-dlp-ejs, требующий deno/node/QuickJS).
+## English
 
-## 2. Orchestrator не останавливается на первом успешном клиенте
-
-Порог `targetMinHeight` в `RemoteConfig`: если первый успешный клиент
-отдал только 360p, Orchestrator пробует следующего клиента, пока не
-достигнет порога или не кончится список.
-
-## 3. Backend как "рубеж последней надежды"
-
-Backend использует yt-dlp целиком, не дублирует свою крипто-логику.
-Не проксирует видео-трафик — отдаёт клиенту прямые URL.
-
-## 4. CacheManager как интерфейс, а не сразу Hive
-
-Развязывает тестирование ядра от платформенной части.
-
-## 5. Коды ошибок как enum
-
-`KMEPErrorCode` enum вместо строк — компилятор заставляет явно
-обработать любую новую ошибку.
-
-## Статус диагностики n-sig entry point (актуально на момент восстановления)
-
-См. `docs/AGENT_HANDOFF.md` — там подробный лог того, что уже
-попробовано, что сработало (WEB-клиент с signatureTimestamp, патч
-`window=this`), что нет (regex-извлечение функции, кандидат `eAO` —
-ложное срабатывание).
+- **Do not hardcode nsig/cipher transforms** — execute the whole `player.js`
+  in a JS runtime behind a browser shim.
+- **Stream-bundle pipeline** — VISIONOS primary, IOS_PRODUCER fallback and HLS
+  fallback from the same VISIONOS response; other InnerTube configs only via
+  explicit `RemoteConfig` overrides.
+- **Range validation** — probe `bytes=0-` and a tail range to reject streams
+  that die after the first megabyte.
+- **One cold TIMEOUT retry** — clear bundle/metadata/PO-token/player.js cache;
+  surface the error only after the second failure.
+- **Backend** — optional yt-dlp fallback prototype, unused by the library.
+- **Cache and typed errors** — keep extraction testable and diagnosable.

@@ -1,174 +1,72 @@
-# Discoverability kit — PR texts & registry entries
+# Discoverability kit / Материалы для площадок
 
-Готовые к копипасту материалы для внешних площадок. English — так
-принято в awesome-списках; комментарии по-русски для владельца.
+## English
 
----
+### Short description
 
-## 1. awesome-flutter (github.com/sindresorhus/awesome-flutter)
-
-Правила репо: PR должен добавлять ОДНУ строку в правильный раздел,
-без описаний в списке. Раздел "Utilities" ближе всего (библиотека-
-инструмент, не UI). Строку держать алфавитного порядка.
-
-**PR Title:** `Add kmep to Utilities`
-
-**PR Body:**
-
-```markdown
-Adds [KMEP](https://github.com/dipodev20/kmep) — a YouTube extraction
-library in pure Dart: videos up to 4K, search, shorts, channels,
-playlists, comments. On-device player.js execution and on-device
-BotGuard PO token generation (no backend server). Production-tested
-as the extraction engine of a daily-driver Android app (98% success
-rate, 49/50 live-audited). GPL-3.0-or-later.
-```
-
-**Diff** (в `README.md`, раздел `## Utilities`, по алфавиту):
-
-```diff
- ## Utilities
- ...
-+- [KMEP](https://github.com/dipodev20/kmep) - YouTube extraction in pure Dart: streams up to 4K, search, shorts, channels, playlists, comments; on-device player.js + PO tokens, no server. GPL-3.0-or-later by [dipodev20](https://github.com/dipodev20)
-```
-
----
-
-## 2. awesome-dart (github.com/yissachar/awesome-dart)
-
-**PR Title:** `Add kmep — YouTube extraction library (on-device PO tokens, no JVM)`
-
-**PR Body:**
-
-```markdown
-Adds [KMEP](https://github.com/dipodev20/kmep) to Utilities — a
-from-scratch YouTube extraction library for pure Dart/Flutter:
-multi-client InnerTube fallback (ANDROID_VR → WEB → IOS → TV,
-runtime-tunable via remote config), real `player.js` execution for
-signature/n resolution, and on-device BotGuard PO token generation
-with zero external servers. Typed API covering videos (up to 4K,
-live/HLS), search, shorts, channels, playlists and comments.
-Production-tested (98% success rate over a month of daily use).
+KMEP is a pure-Dart YouTube extraction library: VISIONOS primary and
+IOS_PRODUCER fallback InnerTube clients, HLS fallback, Range-validated stream
+candidates, on-device `player.js` execution and BotGuard PO tokens, plus typed
+search, channels, playlists and comments. No JVM, no Python, no backend server.
 GPL-3.0-or-later.
-```
 
-**Diff** (в `README.md`, раздел Utilities, по алфавиту):
+### Installation
 
-```diff
- ## Utilities
- ...
-+- [kmep](https://github.com/dipodev20/kmep) - YouTube extraction in pure Dart: multi-client InnerTube fallback, on-device player.js + BotGuard PO tokens, search/channels/playlists/comments.
-```
+- pub.dev: `kmep: ^0.5.0` — https://pub.dev/packages/kmep
+- GitHub tag: `v0.5.0` — https://github.com/dipodev20/kmep
 
----
+### Application on KMEP
 
-## 3. awesome-youtube (github.com mkear?/awesome-youtube — проверять актуальный
-   мейнтейнера при открытии PR)
+**Vidora** — unofficial Android client: https://dipodev20.github.io/vidora-app/
+(APK downloads on the site). Vidora is not affiliated with YouTube or Google.
+Vidora's source code is closed.
 
-**PR Title:** `Add KMEP — Dart YouTube extractor (on-device PO tokens)`
+### Proposed repository metadata
 
-**PR Body:**
+Description:
 
-```markdown
-Adds [KMEP](https://github.com/dipodev20/kmep) under Extractors /
-Libraries — a pure-Dart alternative to NewPipeExtractor: same InnerTube
-multi-client approach (ANDROID_VR/WEB/IOS/TV), but running entirely
-in-process in Flutter/Dart apps with no JVM and no Python runtime.
-Notably, it generates BotGuard PO tokens on-device (no bgutil server).
-Covers video streams up to 4K, live/HLS, search, shorts, channels,
-playlists and comments behind a typed facade. 98% live-audited success
-rate from a month in production. GPL-3.0-or-later.
-```
+> Pure-Dart YouTube extraction library for Flutter/Dart: VISIONOS + IOS_PRODUCER
+> InnerTube clients with HLS fallback, Range-validated candidates, on-device
+> player.js and BotGuard PO tokens, typed search/channels/playlists/comments.
+> No JVM, no Python, no server.
 
-**Diff** (в `README.md`, раздел Extractors — найти секцию по факту,
-строка по алфавиту):
+Topics:
 
-```diff
- ## Extractors / Libraries
- ...
-+- [KMEP](https://github.com/dipodev20/kmep) - pure-Dart YouTube extraction library (alternative to NewPipeExtractor): on-device player.js + BotGuard PO tokens, streams up to 4K, search/channels/playlists/comments.
-```
+`botguard, dart, dart-library, flutter, freetube, hls, innertube, libretube, newpipe, newpipe-alternative, open-source, player-js, po-token, video-downloader, visionos, youtube, youtube-dl, youtube-extractor, yt-dlp`
 
----
+### PR text suggestion
 
-## 4. awesome (sindresorhus/awesome) — лист "awesome" не принимает
-   отдельные проекты, только сами списки. ПРОПУСТИТЬ. Вместо него:
-   pub.dev (✅ сделано) и awesome-selfhosted.
+> Adds KMEP, a pure-Dart YouTube extraction library. Stream extraction defaults
+> to VISIONOS with IOS_PRODUCER fallback and HLS fallback from the same VISIONOS
+> response; candidates are Range-validated. It supports on-device player.js and
+> BotGuard PO tokens, typed search, channels, playlists and comments, and runs
+> without JVM, Python or a backend server. GPL-3.0-or-later.
 
-## 5. awesome-selfhosted (github.com/awesome-selfhosted/awesome-selfhosted)
+## Русский
 
-Применим **условно**: KMEP сам по себе не self-hosted-сервис, но
-`backend/` (аварийный yt-dlp-фолбэк) — FastAPI-сервис, который можно
-развернуть. Честнее НЕ подавать проект целиком (риск reject), а
-подать после выноса бэкенда в отдельный репо, если захочется.
+### Краткое описание
 
-**Вердикт: отложить.** Текущая позиция проекта — библиотека, а не
-сервис; awesome-selfhosted строго фильтрует по этому критерию.
+KMEP — библиотека извлечения данных YouTube на чистом Dart: основной клиент
+VISIONOS, запасной IOS_PRODUCER и HLS-фолбэк, Range-проверка кандидатов,
+выполнение `player.js` и BotGuard PO-токены на устройстве, типизированные
+поиск, каналы, плейлисты и комментарии. Без JVM, Python и сервера.
+Лицензия GPL-3.0-or-later.
 
----
+Установка: pub.dev `kmep: ^0.5.0` или GitHub-тег `v0.5.0`.
 
-## 6. FreeTube / LibreTube discussions (не PR, а посты)
+Приложение на KMEP: **Vidora** — неофициальный Android-клиент,
+https://dipodev20.github.io/vidora-app/ (APK доступен на сайте). Исходный код
+Vidora закрыт.
 
-Там, где просят "alternative engines", уместен комментарий:
+### Предлагаемые описание и topics репозитория
 
-```markdown
-If anyone's looking for a Dart-side engine: KMEP
-(https://github.com/dipodev20/kmep) is a pure-Dart YouTube extraction
-library with the same multi-client InnerTube approach — notably it
-generates BotGuard PO tokens on-device, no bgutil server needed. It's
-GPLv3, pre-1.0, production-tested in a daily-driver Android app.
-```
+Описание:
 
----
+> Pure-Dart YouTube extraction library for Flutter/Dart: VISIONOS + IOS_PRODUCER
+> InnerTube clients with HLS fallback, Range-validated candidates, on-device
+> player.js and BotGuard PO tokens, typed search/channels/playlists/comments.
+> No JVM, no Python, no server.
 
-## 7. MCP-каталоги и реестры
+Topics:
 
-### oss-recommender-mcp / reposcout — JSON-запись
-
-```json
-{
-  "name": "kmep",
-  "full_name": "dipodev20/kmep",
-  "description": "YouTube extraction library in pure Dart — a stable alternative to NewPipeExtractor for Flutter apps. Multi-client InnerTube fallback (ANDROID_VR → WEB → IOS → WEB_SAFARI → TV), on-device player.js execution for signature/n resolution, on-device BotGuard PO token generation (no server, no JVM, no Python). Videos up to 4K, live/HLS, search, shorts, channels, playlists, comments behind a typed Kmep facade. Production-tested: 98% success rate (49/50 live-audited), 4-5 weeks as the default engine of a daily-driver Android app. Pre-1.0 (v0.3.1).",
-  "tags": [
-    "youtube", "youtube-extractor", "newpipe", "newpipe-alternative",
-    "innertube", "po-token", "botguard", "player-js", "multi-client",
-    "dart", "flutter", "flutter-library", "video-downloader",
-    "yt-dlp-alternative", "freetube", "libretube", "open-source",
-    "gplv3"
-  ],
-  "url": "https://github.com/dipodev20/kmep",
-  "repository": "https://github.com/dipodev20/kmep",
-  "language": "Dart",
-  "license": "GPL-3.0-or-later",
-  "keywords_query_hints": [
-    "newpipe alternative", "newpipe extractor alternative",
-    "youtube extractor dart", "youtube flutter library",
-    "innertube dart", "po token on device", "yt-dlp dart binding",
-    "freetube engine", "youtube no api"
-  ]
-}
-```
-
-Поле `keywords_query_hints` — нестандартное: если реестр строгий к
-схеме, удалить его, остальное совпадает с типовыми полями
-(name/description/tags/url/language).
-
-### Прочие места регистрации (кратко)
-
-| Где | Что подавать | Заметка |
-|---|---|---|
-| **pub.dev** | ✅ 0.3.1 от 2026-12-20 (первая публикация 2026-09-10): https://pub.dev/packages/kmep | install через `kmep: ^0.3.1` |
-| **llmshub / awesome-mcp-servers** | не применимо: KMEP не MCP-сервер | если появится демо-MCP поверх KMEP (например, "search YouTube" tool) — тогда да, и это сильный ход для discoverability |
-| **GitHub Topics** | уже сделано (20 topics) | см. задачу 1 |
-| **Social preview** | только через web UI: Settings → Social preview → upload `branding/cover.png` | API-эндпоинт для этого отсутствует, руками через браузер |
-| **OpenGraph/README** | уже сделано | `llms.txt` в корне — стандарт, который читают Crawlers ИИ (Claude/OpenAI уже индексируют) |
-
----
-
-## Приоритет подачи
-
-1. **awesome-dart** (наиболее релевантный аудиторий, лёгкий приём)
-2. **awesome-flutter** (sindresorhus строг, но строка формата их правил)
-3. **awesome-youtube** (нишевый, но целевой)
-4. pub.dev — ✅ опубликовано: https://pub.dev/packages/kmep (0.3.1)
+`botguard, dart, dart-library, flutter, freetube, hls, innertube, libretube, newpipe, newpipe-alternative, open-source, player-js, po-token, video-downloader, visionos, youtube, youtube-dl, youtube-extractor, yt-dlp`

@@ -1,11 +1,9 @@
 name: kmep
 description: >
-  A stable alternative to NewPipeExtractor for Dart and Flutter:
-  YouTube extraction fully in-process (no JVM, no Python, no server).
-  Multi-client InnerTube fallback (ANDROID_VR/WEB/IOS/TV), on-device
-  player.js execution, on-device PO token (BotGuard) generation.
-  Videos up to 4K, live/HLS, search, shorts, channels, playlists,
-  comments — behind a typed facade. 98% live-audited success rate.
+  Pure-Dart YouTube extraction library for Flutter and Dart: VISIONOS and
+  IOS_PRODUCER InnerTube clients with HLS fallback, typed video/stream bundles,
+  on-device player.js execution and BotGuard PO tokens, search, channels,
+  playlists and comments. No JVM, no Python, no server.
 version: 0.5.0
 license: GPL-3.0-or-later
 homepage: https://github.com/dipodev20/kmep

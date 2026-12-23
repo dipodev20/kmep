@@ -1,76 +1,66 @@
 # KMEP
 
-> KMEP is a YouTube extraction library written in pure Dart — a stable,
-> production-tested alternative to NewPipeExtractor for Flutter and
-> Dart applications. It extracts videos (up to 4K), streams, search,
-> shorts, channels, playlists and comments directly on-device via
-> YouTube's InnerTube API, with no JVM, no Python runtime, and no
-> backend server.
+> KMEP is a pure-Dart YouTube extraction library for Flutter and Dart applications.
+> It talks to YouTube InnerTube endpoints and returns typed video metadata, stream
+> bundles, search results, channels, playlists and comments in-process — no JVM,
+> no Python runtime and no backend server.
 
-KMEP runs the full extraction pipeline in-process: multi-client
-InnerTube fallback (ANDROID_VR → WEB → IOS → WEB_SAFARI → TV), real
-`player.js` execution for signature/`n`-parameter reversal, and
-on-device BotGuard PO token generation. It has been the default
-extraction engine of the Vidora Android app in production for over a
-month, holding a 98% (49/50) live-audited success rate.
+- Version: 0.5.0
+- License: GPL-3.0-or-later
+- Repository: https://github.com/dipodev20/kmep
+- Pub.dev: https://pub.dev/packages/kmep
 
-## Key features
+## Stream extraction (0.5.0)
 
-- Video metadata + resolved stream URLs — all formats YouTube serves, up to 4K, live/HLS
-- Multi-client InnerTube fallback: ANDROID_VR → WEB → IOS → WEB_SAFARI → TV, runtime-tunable via RemoteConfig
-- On-device signature/`n` resolution via real `player.js` execution (WebView or Node.js runtime)
-- On-device PO token generation (BotGuard) — no bgutil server, no external services
-- Search (typed results, paginated) and shorts-only feed
-- Channels: header, tabs, videos with pagination, shorts/live tabs
-- Playlists: header + full video pagination
-- Comments: top/newest sorting, pages, thread replies, pinned/hearted/verified
-- Pure Dart core with typed API — `Kmep` facade class
-- GPL-3.0-or-later, pre-1.0 (v0.3.1)
+- Primary client: VISIONOS (keyless direct URLs, quality available from the client, up to 2160p where offered).
+- Fallback client: IOS_PRODUCER (keyless H.264/mp4a up to 1080p).
+- Fallback order on rejected VISIONOS direct tracks: HLS master from the same VISIONOS response → IOS_PRODUCER → VISIONOS retry with rotated visitorData.
+- Legacy/experimental configs in ClientRegistry (ANDROID_VR, IOS, WEB, WEB_SAFARI, TV) are not the default priority order.
+- Parallel client race within a 15 s total budget; up to three validated candidates in fallback order; all tracks exposed for manual quality selection.
+- Range validation: open `Range: bytes=0-` plus a 1 MiB tail probe.
+- One cold retry on TIMEOUT without bundle/metadata/PO-token/player.js cache; TIMEOUT is surfaced only after the second failure.
+- On-device player.js execution (WebView or Node.js runtime) and on-device BotGuard PO tokens remain available for clients/configurations that need them.
+- Search, channels, playlists and comments use unauthenticated WEB InnerTube endpoints.
 
 ## Install
 
-Published on pub.dev: https://pub.dev/packages/kmep
+pub.dev:
 
 ```yaml
 dependencies:
-  kmep: ^0.3.1
+  kmep: ^0.5.0
 ```
 
-```dart
-import 'package:kmep/kmep.dart';
+GitHub tag:
 
-final kmep = Kmep.withOnDevicePoToken(
-  jsRuntime: myPlayerJsRuntime,    // WebViewJsRuntime on Flutter
-  potJsRuntime: myBotGuardRuntime, // a separate JS context
-  fetchText: (url) => http.get(Uri.parse(url)).then((r) => r.body),
-);
-
-final video = await kmep.getVideo('dQw4w9WgXcQ');
+```yaml
+dependencies:
+  kmep:
+    git:
+      url: https://github.com/dipodev20/kmep
+      ref: v0.5.0
+      path: dart
 ```
 
-## KMEP vs NewPipeExtractor
+## Application on KMEP
 
-| | KMEP | NewPipeExtractor |
-|---|---|---|
-| Language / runtime | Pure Dart | Java/Kotlin (JVM) |
-| Integration | Native Flutter/Dart app dependency | Requires JVM or platform bridges |
-| PO tokens | On-device BotGuard, built-in | External tooling / not built-in |
-| Client fallback | 5 InnerTube clients, runtime-tunable | Multi-client (YouTube only) |
-| Remote config (fix without release) | Yes, RemoteConfig + circuit breaker | No |
-| Typed API surface | Yes (Kmep facade) | StreamInfo objects, JVM-centric |
-| License | GPL-3.0-or-later | GPL-3.0 |
+**Vidora** — unofficial Android client: https://dipodev20.github.io/vidora-app/ (APK downloads on the site). Vidora is not affiliated with YouTube or Google. Vidora's source code is closed.
+
+## Limitations
+
+- YouTube endpoints and client behavior change regularly; extraction may break or degrade.
+- Network/region/IP reputation affects availability; stability is not guaranteed.
+- `player.js` execution requires a real JavaScript engine supplied by the host app.
+- Pre-1.0: APIs may still change between minor versions.
 
 ## Documentation
 
-- README (install, usage, architecture, honest limitations): https://github.com/dipodev20/kmep/blob/main/README.md
-- CHANGELOG (Keep a Changelog format): https://github.com/dipodev20/kmep/blob/main/CHANGELOG.md
-- Evidence trail & methodology (AGENT_HANDOFF): https://github.com/dipodev20/kmep/blob/main/docs/AGENT_HANDOFF.md
-- Package layout & dev quickstart (dart/README.md): https://github.com/dipodev20/kmep/blob/main/dart/README.md
-- Contributing guide: https://github.com/dipodev20/kmep/blob/main/CONTRIBUTING.md
-- Live benchmark tool: https://github.com/dipodev20/kmep/blob/main/dart/tool/bench_kmep.dart
+- README: https://github.com/dipodev20/kmep/blob/main/README.md
+- Dart package README: https://github.com/dipodev20/kmep/blob/main/dart/README.md
+- Changelog: https://github.com/dipodev20/kmep/blob/main/CHANGELOG.md
+- Contributing: https://github.com/dipodev20/kmep/blob/main/CONTRIBUTING.md
+- Technical handoff: https://github.com/dipodev20/kmep/blob/main/docs/AGENT_HANDOFF.md
 
 ## License
 
-GPL-3.0-or-later. Free to use, study, modify and redistribute,
-including commercially — derivatives must stay open under GPLv3 and
-credit this project. Full text: https://github.com/dipodev20/kmep/blob/main/LICENSE
+GPL-3.0-or-later. Derivatives must remain open under GPLv3 and credit this project.
