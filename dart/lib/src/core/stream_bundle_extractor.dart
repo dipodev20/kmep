@@ -374,6 +374,16 @@ class StreamBundleExtractor {
             visionosNeedsRetryLater = attempted && !visionosReturnedStream();
             continue;
           }
+          if (active.isEmpty &&
+              errors.isNotEmpty &&
+              errors.values.every(
+                (e) => e == KMEPErrorCode.timeout.name,
+              )) {
+            throw KMEPException(
+              KMEPErrorCode.timeout,
+              'Stream extraction timed out: $errors',
+            );
+          }
           throw KMEPException(
             KMEPErrorCode.noStreams,
             'No stream candidates: $errors',
