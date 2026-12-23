@@ -63,15 +63,17 @@ void main() {
   });
 
   group('RemoteConfig defaults', () {
-    test('VISIONOS primary, IOS fallback, ANDROID_VR not prioritized', () {
+    test('VISIONOS primary, IOS_PRODUCER second; WEB/TV not in race', () {
       const cfg = RemoteConfig();
-      expect(cfg.clientPriority.first, 'VISIONOS');
-      expect(cfg.clientPriority, contains('IOS'));
+      expect(cfg.clientPriority, ['VISIONOS', 'IOS_PRODUCER']);
       expect(cfg.clientPriority, isNot(contains('ANDROID_VR')));
-      expect(cfg.fallbackNoPoClients, contains('IOS'));
-      expect(cfg.fallbackNoPoClients, isNot(contains('ANDROID_VR')));
+      expect(cfg.clientPriority, isNot(contains('WEB')));
+      expect(cfg.clientPriority, isNot(contains('WEB_SAFARI')));
+      expect(cfg.clientPriority, isNot(contains('TV')));
+      expect(cfg.parallelClientCount, 2);
+      expect(cfg.fallbackNoPoClients, ['IOS_PRODUCER']);
       final fromJson = RemoteConfig.fromJson(const {});
-      expect(fromJson.clientPriority, isNot(contains('ANDROID_VR')));
+      expect(fromJson.clientPriority, ['VISIONOS', 'IOS_PRODUCER']);
       expect(fromJson.clientPriority.first, 'VISIONOS');
     });
   });

@@ -39,12 +39,6 @@ import 'watch_page_meta.dart';
 /// without restarting extraction.
 class StreamBundleExtractor {
   static const Duration _hardTotalBudget = Duration(seconds: 15);
-  static const Duration _fallbackRetryTimeout = Duration(milliseconds: 3500);
-  static const List<String> _fallbackRetryClientIds = [
-    'IOS',
-    'TV',
-    'WEB_SAFARI',
-  ];
 
   final RemoteConfig config;
   final StreamResolver streamResolver;
@@ -123,7 +117,7 @@ class StreamBundleExtractor {
   }) async {
     final baseClientIds = config.clientPriority.isNotEmpty
         ? config.clientPriority
-        : const ['VISIONOS', 'IOS', 'WEB'];
+        : const ['VISIONOS', 'IOS_PRODUCER'];
     final ranked = (config.featureEnabled('circuit_breaker') && health != null)
         ? health!.rankClients(baseClientIds)
         : baseClientIds;
@@ -162,23 +156,6 @@ class StreamBundleExtractor {
     var sessionInvalidated = false;
     var forceIosPo = false;
     var iosPoRetried = false;
-
-    Future<void> resetSessionAndRefreshMeta() async {
-      try {
-        await invalidateSessionFor?.call(videoId);
-      } catch (_) {}
-      sessionInvalidated = false;
-      final left = remaining();
-      if (left > Duration.zero && refreshMetaFor != null) {
-        try {
-          meta = await refreshMetaFor!(videoId).timeout(left);
-        } catch (_) {
-          meta = null;
-        }
-      } else {
-        meta = null;
-      }
-    }
 
     Future<List<_ClientExtraction>> runClients(
       List<String> ids,
@@ -292,24 +269,26 @@ class StreamBundleExtractor {
       ));
     }
 
-    var fallbackResetRetried = false;
     const maxVisionosRetries = 3;
     var visionosRetries = 0;
+    var visionosNeedsRetryLater = false;
+    var preferHls = false;
 
-    Future<void> retryVisionosWithNewVisitor() async {
+    Future<bool> retryVisionosWithNewVisitor() async {
       // Discard every link from the dead VISIONOS issuance first.
       active.removeWhere((r) => r.clientId == 'VISIONOS');
       attemptRecords.remove('VISIONOS');
       checker.invalidateClient('VISIONOS');
+      preferHls = false;
       if (visionosRetries >= maxVisionosRetries) {
         errors['VISIONOS'] = KMEPErrorCode.http403.name;
         forceIosPo = true;
-        return;
+        return false;
       }
       if (remaining() <= Duration.zero) {
         errors['VISIONOS'] = KMEPErrorCode.timeout.name;
         forceIosPo = true;
-        return;
+        return false;
       }
       visionosRetries++;
       forceIosPo = true;
@@ -339,11 +318,12 @@ class StreamBundleExtractor {
       final left = remaining();
       if (left <= Duration.zero) {
         errors['VISIONOS'] = KMEPErrorCode.timeout.name;
-        return;
+        return false;
       }
       final timeout = left < perClientTimeout ? left : perClientTimeout;
       final retried = await runClients(const ['VISIONOS'], timeout);
       active.addAll(retried);
+      return true;
     }
 
     bool visionosReturnedStream() =>
@@ -369,14 +349,14 @@ class StreamBundleExtractor {
     }
 
     try {
-      for (var round = 0; round < 6; round++) {
+      for (var round = 0; round < 12; round++) {
         if (remaining() <= Duration.zero) {
           throw KMEPException(
             KMEPErrorCode.timeout,
             'Stream extraction budget exhausted',
           );
         }
-        final drafts = _buildCandidates(active);
+        final drafts = _buildCandidates(active, preferHls: preferHls);
         if (drafts.isEmpty) {
           if (!restFetched && restIds.isNotEmpty) {
             await fetchRest();
@@ -386,6 +366,12 @@ class StreamBundleExtractor {
                 'Stream extraction budget exhausted',
               );
             }
+            continue;
+          }
+          if (visionosNeedsRetryLater && visionosRetries < maxVisionosRetries) {
+            visionosNeedsRetryLater = false;
+            final attempted = await retryVisionosWithNewVisitor();
+            visionosNeedsRetryLater = attempted && !visionosReturnedStream();
             continue;
           }
           throw KMEPException(
@@ -443,7 +429,30 @@ class StreamBundleExtractor {
           if (visionosDead) {
             valid.clear();
             restarted = true;
-            await retryVisionosWithNewVisitor();
+            // Fallback order: 1) HLS master from the SAME VISIONOS response;
+            // 2) IOS_PRODUCER (already raced / fetched as second client);
+            // 3) only if both fail, retry VISIONOS with new visitorData.
+            final hls = _findVisionosHlsTrack(active);
+            if (hls != null) {
+              _dropVisionosDirectTracks(active);
+              final hlsResult =
+                  await checker.check(hls.track, meta?.visitorData);
+              if (hlsResult.ok) {
+                if (hlsResult.suspicious) hls.suspicious = true;
+                preferHls = true;
+                visionosNeedsRetryLater = false;
+              } else {
+                active.removeWhere((r) => r.clientId == 'VISIONOS');
+                preferHls = false;
+                visionosNeedsRetryLater = true;
+                errors['VISIONOS'] = KMEPErrorCode.noStreams.name;
+              }
+            } else {
+              active.removeWhere((r) => r.clientId == 'VISIONOS');
+              preferHls = false;
+              visionosNeedsRetryLater = true;
+              errors['VISIONOS'] = KMEPErrorCode.noStreams.name;
+            }
             break;
           }
 
@@ -493,25 +502,6 @@ class StreamBundleExtractor {
         }
         if (restarted) continue;
 
-        if (!fallbackResetRetried && visionosReturnedStream()) {
-          fallbackResetRetried = true;
-          await resetSessionAndRefreshMeta();
-          if (remaining() > Duration.zero) {
-            final left = remaining();
-            final timeout =
-                left < _fallbackRetryTimeout ? left : _fallbackRetryTimeout;
-            resetAttemptedClients.addAll(_fallbackRetryClientIds);
-            active.clear();
-            final retried = await runClients(
-              _fallbackRetryClientIds,
-              timeout,
-              forcePoClients: const {'IOS'},
-            );
-            active.addAll(retried);
-          }
-          continue;
-        }
-
         if (!restFetched && restIds.isNotEmpty) {
           await fetchRest();
           if (remaining() <= Duration.zero) {
@@ -520,6 +510,13 @@ class StreamBundleExtractor {
               'Stream extraction budget exhausted',
             );
           }
+          continue;
+        }
+
+        if (visionosNeedsRetryLater && visionosRetries < maxVisionosRetries) {
+          visionosNeedsRetryLater = false;
+          final attempted = await retryVisionosWithNewVisitor();
+          visionosNeedsRetryLater = attempted && !visionosReturnedStream();
           continue;
         }
 
@@ -835,28 +832,27 @@ class StreamBundleExtractor {
     }
 
     for (final s in streams) {
-      if (video.isLive) {
-        if (s.type == 'hls' ||
-            (video.hlsManifestUrl != null && s.url == video.hlsManifestUrl)) {
-          addTrack(
-            s.url,
-            itag: s.itag,
-            mimeType: s.mimeType,
-            bitrate: s.bitrate,
-            width: s.width,
-            height: s.height,
-            hasVideo: true,
-            hasAudio: true,
-            contentLength: s.contentLength,
-          );
-        }
+      final mime = s.mimeType.toLowerCase();
+      final isHls = s.type == 'hls' ||
+          mime.contains('mpegurl') ||
+          (video.hlsManifestUrl != null && s.url == video.hlsManifestUrl);
+      if (isHls) {
+        addTrack(
+          s.url,
+          itag: s.itag,
+          mimeType:
+              s.mimeType.trim().isEmpty ? 'application/x-mpegURL' : s.mimeType,
+          bitrate: s.bitrate,
+          width: s.width,
+          height: s.height,
+          hasVideo: true,
+          hasAudio: true,
+          contentLength: s.contentLength,
+        );
         continue;
       }
+      if (video.isLive) continue;
 
-      // Never mix live/HLS with progressive/DASH tracks.
-      if (s.type == 'hls' || s.isLive) continue;
-
-      final mime = s.mimeType.toLowerCase();
       final hasVideo = mime.startsWith('video/');
       final hasAudio = mime.startsWith('audio/') || _mimeHasAudioCodec(mime);
       if (!hasVideo && !hasAudio) continue;
@@ -875,8 +871,7 @@ class StreamBundleExtractor {
       );
     }
 
-    if (video.isLive &&
-        video.hlsManifestUrl != null &&
+    if (video.hlsManifestUrl != null &&
         !tracks.any((t) => t.track.url == video.hlsManifestUrl)) {
       addTrack(
         video.hlsManifestUrl!,
@@ -891,7 +886,40 @@ class StreamBundleExtractor {
     return tracks;
   }
 
-  List<_CandidateDraft> _buildCandidates(List<_ClientExtraction> active) {
+  static bool _isHlsTrack(_TrackRef ref) {
+    final mime = ref.track.mimeType.toLowerCase();
+    final lowerUrl = ref.track.url.toLowerCase();
+    return mime.contains('mpegurl') ||
+        mime.contains('m3u8') ||
+        lowerUrl.contains('.m3u8') ||
+        lowerUrl.contains('m3u8');
+  }
+
+  _TrackRef? _findVisionosHlsTrack(List<_ClientExtraction> active) {
+    for (final r in active) {
+      if (r.clientId != 'VISIONOS') continue;
+      for (final t in r.tracks) {
+        if (_isHlsTrack(t)) return t;
+      }
+    }
+    return null;
+  }
+
+  void _dropVisionosDirectTracks(List<_ClientExtraction> active) {
+    for (final r in active) {
+      if (r.clientId == 'VISIONOS') {
+        r.tracks.removeWhere((t) => !_isHlsTrack(t));
+      }
+    }
+    active.removeWhere(
+      (r) => r.clientId == 'VISIONOS' && r.tracks.isEmpty,
+    );
+  }
+
+  List<_CandidateDraft> _buildCandidates(
+    List<_ClientExtraction> active, {
+    bool preferHls = false,
+  }) {
     final all = <_TrackRef>[
       for (final r in active) ...r.tracks,
     ];
@@ -972,6 +1000,12 @@ class StreamBundleExtractor {
       drafts.add(d.copyWithPriority(priority++));
     }
 
+    if (preferHls) {
+      for (final m in otherMuxed.where(_isHlsTrack)) {
+        addDraft(_CandidateDraft(muxed: m, priority: 0));
+      }
+    }
+
     if (adaptive.isNotEmpty) {
       for (final p in adaptive.take(3)) {
         addDraft(p);
@@ -1045,7 +1079,9 @@ class StreamBundleExtractor {
     if (draft.muxed != null) {
       final result = await checker.check(draft.muxed!.track, visitorData);
       if (!result.ok) {
-        if (result.dead403 && draft.muxed!.track.client == 'VISIONOS') {
+        if (result.dead403 &&
+            draft.muxed!.track.client == 'VISIONOS' &&
+            !_isHlsTrack(draft.muxed!)) {
           return const _CandidateOutcome(visionosDead403: true);
         }
         return const _CandidateOutcome();
@@ -1070,9 +1106,14 @@ class StreamBundleExtractor {
     if (videoOk && checks[0].suspicious) video.suspicious = true;
     if (audioOk && checks[1].suspicious) audio.suspicious = true;
 
-    final visionosDead =
-        (!videoOk && checks[0].dead403 && video.track.client == 'VISIONOS') ||
-            (!audioOk && checks[1].dead403 && audio.track.client == 'VISIONOS');
+    final visionosDead = (!videoOk &&
+            checks[0].dead403 &&
+            video.track.client == 'VISIONOS' &&
+            !_isHlsTrack(video)) ||
+        (!audioOk &&
+            checks[1].dead403 &&
+            audio.track.client == 'VISIONOS' &&
+            !_isHlsTrack(audio));
     if (visionosDead) {
       return const _CandidateOutcome(visionosDead403: true);
     }
@@ -1174,7 +1215,9 @@ class StreamBundleExtractor {
         for (final alt in batch) checker.check(alt.track, visitorData),
       ]);
       for (var i = 0; i < batch.length; i++) {
-        if (results[i].dead403 && batch[i].track.client == 'VISIONOS') {
+        if (results[i].dead403 &&
+            batch[i].track.client == 'VISIONOS' &&
+            !_isHlsTrack(batch[i])) {
           return const _ReplacementOutcome(visionosDead403: true);
         }
       }
@@ -1564,6 +1607,19 @@ class _RangeChecker {
     );
     if (!openStart.ok) return openStart;
 
+    final mime = track.mimeType.toLowerCase();
+    final lowerUrl = track.url.toLowerCase();
+    final isHls = mime.contains('mpegurl') ||
+        mime.contains('m3u8') ||
+        lowerUrl.contains('.m3u8') ||
+        lowerUrl.contains('m3u8');
+    if (isHls) {
+      // HLS master/variant playlists are small; bytes=0- headers are enough
+      // for liveness. Playlist servers often ignore Range/Accept-Ranges, so
+      // do not mark them suspicious for that.
+      return const _RangeResult(ok: true);
+    }
+
     // First MiB: catches streams that reject/redirect/403 on a 1 MiB range.
     final first = await _probeRange(
       uri,
@@ -1577,18 +1633,6 @@ class _RangeChecker {
       allow416: false,
     );
     if (!first.ok) return first;
-
-    final mime = track.mimeType.toLowerCase();
-    final lowerUrl = track.url.toLowerCase();
-    final isHls = mime.contains('mpegurl') ||
-        lowerUrl.contains('.m3u8') ||
-        lowerUrl.contains('m3u8');
-    if (isHls) {
-      return _RangeResult(
-        ok: true,
-        suspicious: openStart.suspicious || first.suspicious,
-      );
-    }
 
     // Second MiB: catches streams (ANDROID_VR) that serve ~1 MiB then 403.
     // Skip only when metadata proves the file is <= 1 MiB.

@@ -450,102 +450,153 @@ void main() {
     orchestrator.dispose();
   });
 
-  test('VISIONOS dead Range rotates visitorData and retries fallbacks with PO',
+  test('dead VISIONOS direct links fall back to HLS master from same response',
       () async {
-    var metaFetches = 0;
-    final tokenProvider = _TokenProvider('BG_TOKEN');
-    final iosBodies = <Map<String, dynamic>>[];
     final orchestrator = build(
       priority: const ['VISIONOS'],
-      poTokenProvider: tokenProvider,
-      metaProvider: _VisitingMeta(() {
-        metaFetches++;
-        return metaFetches == 1 ? 'VISITOR_OLD' : 'VISITOR_NEW';
-      }),
       playerWithBody: (name, body) {
-        final visitor = body['context']['client']['visitorData'] as String?;
-        if (name == 'VISIONOS') {
-          return _response(formats: [
-            _fmt(18, 'https://gv.example/visionos-dead',
-                'video/mp4; codecs="avc1.4, mp4a.4"',
-                height: 360, bitrate: 500000),
-          ]);
-        }
-        if (name == 'IOS') {
-          iosBodies.add(body);
-          if (visitor == 'VISITOR_NEW' &&
-              body['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN') {
-            return _response(formats: [
-              _fmt(18, 'https://gv.example/ios-fresh',
-                  'video/mp4; codecs="avc1.4, mp4a.4"',
-                  height: 360, bitrate: 500000),
-            ]);
-          }
-        }
-        return _response();
+        if (name != 'VISIONOS') return _response();
+        return _response(
+          adaptive: [
+            _fmt(137, 'https://gv.example/visionos-direct-video',
+                'video/mp4; codecs="avc1.640028"',
+                height: 1080, width: 1920, bitrate: 4000000),
+            _fmt(140, 'https://gv.example/visionos-direct-audio',
+                'audio/mp4; codecs="mp4a.40.2"',
+                bitrate: 128000),
+          ],
+          hlsManifestUrl: 'https://gv.example/visionos-master.m3u8',
+        );
       },
       range: (req) async {
-        if (req.url.toString().contains('visionos-dead')) {
+        final url = req.url.toString();
+        if (url.contains('visionos-master.m3u8')) {
+          return http.Response('#EXTM3U\n', 206, headers: {
+            'content-type': 'application/vnd.apple.mpegurl',
+            'content-range': 'bytes 0-6/7',
+          });
+        }
+        if (url.contains('visionos-direct')) {
           return http.Response('forbidden', 403);
         }
-        return http.Response.bytes(List.filled(16, 1), 206, headers: {
-          'content-type': 'video/mp4',
-          'accept-ranges': 'bytes',
-          'content-range': 'bytes 0-15/5000000',
-        });
+        return http.Response.bytes([1], 206,
+            headers: {'content-type': 'video/mp4'});
       },
     );
 
     final bundle = await orchestrator.getPlayableStreams('vid1');
-    expect(bundle.servedBy, 'IOS');
-    expect(bundle.candidates.first.muxed?.url, 'https://gv.example/ios-fresh');
-    expect(metaFetches, greaterThanOrEqualTo(2));
-    expect(tokenProvider.calls, greaterThanOrEqualTo(1));
+    expect(bundle.servedBy, 'VISIONOS');
+    expect(bundle.candidates, isNotEmpty);
+    final first = bundle.candidates.first;
+    expect(first.muxed?.url, 'https://gv.example/visionos-master.m3u8');
+    expect(first.muxed?.mimeType.toLowerCase(), contains('mpegurl'));
     expect(
-      iosBodies.any((b) =>
-          b['context']['client']['visitorData'] == 'VISITOR_NEW' &&
-          b['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN'),
-      isTrue,
+      bundle.candidates.any((c) =>
+          (c.muxed?.url ?? '').contains('visionos-direct') ||
+          (c.video?.url ?? '').contains('visionos-direct') ||
+          (c.audio?.url ?? '').contains('visionos-direct')),
+      isFalse,
+    );
+    final allTracks = (bundle.metadata['allTracks'] as List?) ?? const [];
+    expect(
+      allTracks.toString().contains('visionos-direct'),
+      isFalse,
     );
     orchestrator.dispose();
   });
 
-  test('IOS without requiresPoToken gets PO automatically after VISIONOS fails',
-      () async {
-    final tokenProvider = _TokenProvider('BG_TOKEN');
-    final iosBodies = <Map<String, dynamic>>[];
+  test('dead HLS -> IOS_PRODUCER fallback without retrying VISIONOS', () async {
+    var visionosPlayers = 0;
+    var iosProducers = 0;
+    var metaCalls = 0;
     final orchestrator = build(
-      priority: const ['VISIONOS'],
-      poTokenProvider: tokenProvider,
-      clientOverrides: const {
-        'IOS': {'requiresPoToken': false},
-      },
+      priority: const ['VISIONOS', 'IOS_PRODUCER'],
+      parallelClientCount: 2,
+      metaProvider: _VisitingMeta(() {
+        metaCalls++;
+        return 'VISITOR';
+      }),
       playerWithBody: (name, body) {
-        if (name == 'VISIONOS') return _response();
-        if (name == 'IOS') {
-          iosBodies.add(body);
-          if (body['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN') {
-            return _response(formats: [
-              _fmt(18, 'https://gv.example/ios',
-                  'video/mp4; codecs="avc1.4, mp4a.4"',
-                  height: 360, bitrate: 500000),
-            ]);
-          }
+        if (name == 'VISIONOS') {
+          if (body.containsKey('contentCheckOk')) visionosPlayers++;
+          return _response(
+            adaptive: [
+              _fmt(137, 'https://gv.example/visionos-direct-dead',
+                  'video/mp4; codecs="avc1.640028"',
+                  height: 1080, width: 1920, bitrate: 4000000),
+              _fmt(140, 'https://gv.example/visionos-audio-dead',
+                  'audio/mp4; codecs="mp4a.40.2"',
+                  bitrate: 128000),
+            ],
+            hlsManifestUrl: 'https://gv.example/visionos-hls-dead.m3u8',
+          );
+        }
+        if (name == 'IOS_PRODUCER') {
+          if (body.containsKey('contentCheckOk')) iosProducers++;
+          return _response(formats: [
+            _fmt(18, 'https://gv.example/ios-producer-mux',
+                'video/mp4; codecs="avc1.4, mp4a.4"',
+                height: 360, bitrate: 500000),
+          ]);
         }
         return _response();
       },
-      range: (req) async => http.Response.bytes(List.filled(16, 1), 206,
-          headers: {'content-type': 'video/mp4'}),
+      range: (req) async {
+        final url = req.url.toString();
+        if (url.contains('dead')) {
+          return http.Response('forbidden', 403);
+        }
+        if (url.contains('ios-producer-mux')) {
+          return http.Response.bytes([1, 2, 3], 206,
+              headers: {
+                'content-type': 'video/mp4',
+                'content-range': 'bytes 0-2/3',
+              });
+        }
+        return http.Response.bytes([1], 206,
+            headers: {'content-type': 'video/mp4'});
+      },
     );
 
     final bundle = await orchestrator.getPlayableStreams('vid1');
-    expect(bundle.servedBy, 'IOS');
-    expect(tokenProvider.calls, greaterThanOrEqualTo(1));
-    expect(
-      iosBodies.any(
-          (b) => b['serviceIntegrityDimensions']?['poToken'] == 'BG_TOKEN'),
-      isTrue,
+    expect(bundle.servedBy, 'IOS_PRODUCER');
+    expect(bundle.candidates.first.muxed?.url,
+        'https://gv.example/ios-producer-mux');
+    expect(visionosPlayers, 1);
+    expect(iosProducers, 1);
+    expect(metaCalls, 1);
+    orchestrator.dispose();
+  });
+
+  test('IOS_PRODUCER second client works without PO token', () async {
+    final tokenProvider = _TokenProvider('BG_TOKEN');
+    final orchestrator = build(
+      priority: const ['VISIONOS', 'IOS_PRODUCER'],
+      parallelClientCount: 2,
+      poTokenProvider: tokenProvider,
+      playerWithBody: (name, body) {
+        if (name == 'VISIONOS') return _response();
+        if (name == 'IOS_PRODUCER') {
+          return _response(formats: [
+            _fmt(18, 'https://gv.example/ios-producer',
+                'video/mp4; codecs="avc1.4, mp4a.4"',
+                height: 360, bitrate: 500000),
+          ]);
+        }
+        return _response();
+      },
+      range: (req) async => http.Response.bytes([1, 2, 3], 206,
+          headers: {
+            'content-type': 'video/mp4',
+            'content-range': 'bytes 0-2/3',
+          }),
     );
+
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.servedBy, 'IOS_PRODUCER');
+    expect(
+        bundle.candidates.first.muxed?.url, 'https://gv.example/ios-producer');
+    expect(tokenProvider.calls, 0);
     orchestrator.dispose();
   });
 
@@ -720,6 +771,7 @@ void main() {
 Map<String, dynamic> _response({
   List<Map<String, dynamic>> formats = const [],
   List<Map<String, dynamic>> adaptive = const [],
+  String? hlsManifestUrl,
 }) =>
     {
       'playabilityStatus': {'status': 'OK'},
@@ -734,6 +786,7 @@ Map<String, dynamic> _response({
       'streamingData': {
         if (formats.isNotEmpty) 'formats': formats,
         if (adaptive.isNotEmpty) 'adaptiveFormats': adaptive,
+        if (hlsManifestUrl != null) 'hlsManifestUrl': hlsManifestUrl,
       },
     };
 

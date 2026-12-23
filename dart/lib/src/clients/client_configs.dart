@@ -162,6 +162,27 @@ class ClientRegistry {
     },
   );
 
+  /// IOS_PRODUCER из yt-dlp _base.py (commit 525b8ebc): только H.264/mp4a,
+  /// до 1080p, без PO token и без signatureTimestamp/player.js.
+  static const iosProducer = InnerTubeClientConfig(
+    id: 'IOS_PRODUCER',
+    bodyClientName: 'IOS_PRODUCER',
+    headerClientName: '92',
+    clientVersion: '0.147.945',
+    userAgent:
+        'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    noApiKey: true,
+    maxQuality: '1080p',
+    extraContext: {
+      'deviceMake': 'Apple',
+      'deviceModel': 'iPhone16,2',
+      'userAgent':
+          'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+      'osName': 'iPhone',
+      'osVersion': '18.3.2.22D82',
+    },
+  );
+
   static const androidVr = InnerTubeClientConfig(
     id: 'ANDROID_VR',
     bodyClientName: 'ANDROID_VR',
@@ -248,6 +269,7 @@ class ClientRegistry {
 
   static const List<InnerTubeClientConfig> all = [
     visionos,
+    iosProducer,
     androidVr,
     ios,
     web,

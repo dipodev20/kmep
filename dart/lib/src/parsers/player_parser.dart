@@ -77,7 +77,7 @@ class PlayerParser {
     }
 
     final hlsManifestUrl = streamingData?['hlsManifestUrl'] as String?;
-    if (isLive && hlsManifestUrl != null) {
+    if (hlsManifestUrl != null && hlsManifestUrl.trim().isNotEmpty) {
       streams.add(KMEPStream(
         url: hlsManifestUrl,
         quality: 'adaptive',
@@ -85,7 +85,7 @@ class PlayerParser {
         type: 'hls',
         itag: 0,
         mimeType: 'application/x-mpegURL',
-        isLive: true,
+        isLive: isLive,
       ));
     }
 
@@ -136,8 +136,7 @@ class PlayerParser {
     if (lower.contains('bot') ||
         lower.contains('unusual traffic') ||
         lower.contains('not a robot') ||
-        (lower.contains('sign in to confirm') &&
-            !lower.contains('age'))) {
+        (lower.contains('sign in to confirm') && !lower.contains('age'))) {
       return KMEPErrorCode.botCheck;
     }
     if (lower.contains('country') ||

@@ -65,7 +65,7 @@ class RemoteConfig {
 
   const RemoteConfig({
     this.kmepVersion = '0.4.3',
-    this.clientPriority = const ['VISIONOS', 'IOS', 'WEB', 'WEB_SAFARI', 'TV'],
+    this.clientPriority = const ['VISIONOS', 'IOS_PRODUCER'],
     this.enableEmbeddedYtdlp = true,
     this.backendEndpoint,
     this.backendTimeoutMs = 5000,
@@ -75,11 +75,11 @@ class RemoteConfig {
     this.maxRetriesPerClient = 2,
     this.parallelFetch = false,
     this.targetMinHeight = 1080,
-    this.parallelClientCount = 3,
+    this.parallelClientCount = 2,
     this.clientTimeoutMs = 5000,
     this.totalBudgetMs = 15000,
     this.rangeTimeoutMs = 4000,
-    this.fallbackNoPoClients = const ['IOS', 'TV'],
+    this.fallbackNoPoClients = const ['IOS_PRODUCER'],
     this.circuitBreakerThreshold = 3,
     this.circuitBreakerCooldownMs = 420000,
     this.bundleCacheTtlMinutes = 45,
@@ -109,7 +109,7 @@ class RemoteConfig {
   factory RemoteConfig.fromJson(Map<String, dynamic> json) => RemoteConfig(
         kmepVersion: json['kmep_version'] as String? ?? '0.4.3',
         clientPriority: (json['client_priority'] as List?)?.cast<String>() ??
-            const ['VISIONOS', 'IOS', 'WEB', 'WEB_SAFARI', 'TV'],
+            const ['VISIONOS', 'IOS_PRODUCER'],
         enableEmbeddedYtdlp: json['enable_embedded_ytdlp'] as bool? ?? true,
         backendEndpoint: json['backend_endpoint'] as String?,
         backendTimeoutMs: (json['backend_timeout_ms'] as num?)?.toInt() ?? 5000,
@@ -122,13 +122,13 @@ class RemoteConfig {
         parallelFetch: json['parallel_fetch'] as bool? ?? false,
         targetMinHeight: (json['target_min_height'] as num?)?.toInt() ?? 1080,
         parallelClientCount:
-            (json['parallel_client_count'] as num?)?.toInt() ?? 3,
+            (json['parallel_client_count'] as num?)?.toInt() ?? 2,
         clientTimeoutMs: (json['client_timeout_ms'] as num?)?.toInt() ?? 5000,
         totalBudgetMs: (json['total_budget_ms'] as num?)?.toInt() ?? 15000,
         rangeTimeoutMs: (json['range_timeout_ms'] as num?)?.toInt() ?? 4000,
         fallbackNoPoClients:
             (json['fallback_no_pot_clients'] as List?)?.cast<String>() ??
-                const ['IOS', 'TV'],
+                const ['IOS_PRODUCER'],
         circuitBreakerThreshold:
             (json['circuit_breaker_threshold'] as num?)?.toInt() ?? 3,
         circuitBreakerCooldownMs:
