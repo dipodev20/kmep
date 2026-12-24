@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import 'package:http/http.dart' as http;
+
 import '../clients/client_configs.dart';
 import '../clients/innertube_client.dart';
 import '../core/avatar_url.dart';
@@ -41,10 +43,13 @@ const String kShortsSearchParams = '8gEBGgIgAQ==';
 class SearchClient {
   final InnerTubeClient _client;
 
-  SearchClient({String hl = 'en', String gl = 'US'})
+  SearchClient({String hl = 'en', String gl = 'US', http.Client? httpClient})
       : _hl = hl,
         _gl = gl,
-        _client = InnerTubeClient(ClientRegistry.resolved('WEB'));
+        _client = InnerTubeClient(
+          ClientRegistry.resolved('WEB'),
+          httpClient: httpClient,
+        );
 
   final String _hl;
   final String _gl;
@@ -57,7 +62,7 @@ class SearchClient {
       hl: _hl,
       gl: _gl,
     );
-    return SearchResultPage(results: parseSearchResults(resp));
+    return parseSearchResultPage(resp);
   }
 
   /// One page of a Shorts-only feed for [query]. Pass the previous
@@ -151,16 +156,17 @@ VideoSearchResult? _lockupToItem(Map<String, dynamic> lockup) {
   );
 }
 
-/// Recursively walks an InnerTube `/search` response and collects
-/// `videoRenderer` / `gridVideoRenderer` / `reelItemRenderer` nodes,
-/// deduplicated by video ID. Capped at 40 results per page (matches
-/// what YouTube's own search page renders per batch).
-List<VideoSearchResult> parseSearchResults(Map<String, dynamic> response) {
+/// Parses one page of an InnerTube `/search` response: video renderers
+/// (deduplicated by video ID, capped at 40 per page), the continuation
+/// token for the next page (`null` when there are no more pages), and
+/// YouTube's estimated total result count when present.
+SearchResultPage parseSearchResultPage(Map<String, dynamic> response) {
   final items = <VideoSearchResult>[];
   final seenIds = <String>{};
+  String? nextToken;
 
   void walk(dynamic node) {
-    if (node is Map<String, dynamic>) {
+    if (node is Map) {
       for (final key in const [
         'videoRenderer',
         'gridVideoRenderer',
@@ -170,6 +176,14 @@ List<VideoSearchResult> parseSearchResults(Map<String, dynamic> response) {
         if (r is Map) {
           final item = _rendererToItem(r.cast<String, dynamic>());
           if (item != null && seenIds.add(item.videoId)) items.add(item);
+        }
+      }
+      final continuation = node['continuationItemRenderer'];
+      if (continuation is Map) {
+        final endpoint = continuation['continuationEndpoint'];
+        if (endpoint is Map && endpoint['continuationCommand'] is Map) {
+          final token = (endpoint['continuationCommand'] as Map)['token'];
+          if (token is String && token.isNotEmpty) nextToken = token;
         }
       }
       for (final v in node.values) {
@@ -183,8 +197,23 @@ List<VideoSearchResult> parseSearchResults(Map<String, dynamic> response) {
   }
 
   walk(response);
-  return items.take(40).toList();
+  final estimatedRaw = response['estimatedResults'];
+  final estimated = estimatedRaw is num
+      ? estimatedRaw.toInt()
+      : int.tryParse('${estimatedRaw ?? ''}');
+  return SearchResultPage(
+    results: items.take(40).toList(),
+    continuation: nextToken,
+    estimatedResults: estimated,
+  );
 }
+
+/// Recursively walks an InnerTube `/search` response and collects
+/// `videoRenderer` / `gridVideoRenderer` / `reelItemRenderer` nodes,
+/// deduplicated by video ID. Capped at 40 results per page (matches
+/// what YouTube's own search page renders per batch).
+List<VideoSearchResult> parseSearchResults(Map<String, dynamic> response) =>
+    parseSearchResultPage(response).results;
 
 /// Parses a watch-next (/next by videoId) response or a related-videos
 /// continuation page into lightweight video cards + the next continuation.
