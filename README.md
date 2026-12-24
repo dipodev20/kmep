@@ -21,7 +21,7 @@ It talks to YouTube's InnerTube endpoints and returns typed results for video
 metadata, stream bundles, search, channels, playlists and comments — with no
 JVM, no Python runtime and no backend server required.
 
-Current release: **0.5.0** (`GPL-3.0-or-later`).
+Current release: **0.5.1** (`GPL-3.0-or-later`).
 
 ## Clients and fallback
 
@@ -56,11 +56,11 @@ WEB InnerTube endpoints over plain Dart HTTP.
 
 ## Installation
 
-From pub.dev (0.5.0):
+From pub.dev (0.5.1):
 
 ```yaml
 dependencies:
-  kmep: ^0.5.0
+  kmep: ^0.5.1
 ```
 
 Or pin the GitHub release tag:
@@ -70,7 +70,7 @@ dependencies:
   kmep:
     git:
       url: https://github.com/dipodev20/kmep
-      ref: v0.5.0
+      ref: v0.5.1
       path: dart
 ```
 
@@ -125,7 +125,7 @@ GPLv3 and credit this project.
 
 KMEP — библиотека извлечения данных YouTube на чистом Dart для Flutter и Dart-приложений. Она обращается к InnerTube-эндпоинтам YouTube и возвращает типизированные данные: метаданные видео, наборы потоков, поиск, каналы, плейлисты и комментарии. JVM, Python-рантайм и собственный сервер не нужны.
 
-Текущий релиз: **0.5.0** (`GPL-3.0-or-later`).
+Текущий релиз: **0.5.1** (`GPL-3.0-or-later`).
 
 ## Клиенты и запасной вариант
 
@@ -149,11 +149,11 @@ KMEP — библиотека извлечения данных YouTube на ч�
 
 ## Установка
 
-С pub.dev (0.5.0):
+С pub.dev (0.5.1):
 
 ```yaml
 dependencies:
-  kmep: ^0.5.0
+  kmep: ^0.5.1
 ```
 
 Или через тег GitHub:
@@ -163,7 +163,7 @@ dependencies:
   kmep:
     git:
       url: https://github.com/dipodev20/kmep
-      ref: v0.5.0
+      ref: v0.5.1
       path: dart
 ```
 

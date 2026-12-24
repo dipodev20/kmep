@@ -4,7 +4,7 @@ description: >
   IOS_PRODUCER InnerTube clients with HLS fallback, typed video/stream bundles,
   on-device player.js execution and BotGuard PO tokens, search, channels,
   playlists and comments. No JVM, no Python, no server.
-version: 0.5.0
+version: 0.5.1
 license: GPL-3.0-or-later
 homepage: https://github.com/dipodev20/kmep
 repository: https://github.com/dipodev20/kmep

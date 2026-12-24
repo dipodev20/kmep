@@ -10,6 +10,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Multi-site support is explicitly out of scope for the 1.0 horizon.
 
+## [0.5.1] — 2026-12-24
+
+Search pagination release: continuation tokens are now parsed and returned.
+
+### Added
+
+- **Search continuation** — `SearchClient.search` now parses
+  `continuationItemRenderer` tokens and `estimatedResults` from InnerTube
+  responses (`parseSearchResultPage`), so callers can load subsequent result
+  pages via `SearchResultPage.continuation`.
+- Tests for continuation/estimated-results parsing and for passing `hl`, `gl`
+  and continuation tokens into InnerTube search requests.
+
+### Fixed
+
+- Search pages no longer lose the next-page token that YouTube already returns.
+
+### По-русски
+
+- `SearchClient.search` теперь разбирает continuation-токен и `estimatedResults`
+  из ответа InnerTube (`parseSearchResultPage`), поэтому доступна подгрузка
+  следующих страниц через `SearchResultPage.continuation`.
+- Добавлены тесты разбора continuation/estimatedResults и передачи `hl`, `gl`
+  и continuation в запросы поиска InnerTube.
+
 ## [0.5.0] — 2026-12-23
 
 Stream-bundle release: VISIONOS primary, IOS_PRODUCER fallback, HLS fallback
@@ -84,7 +109,8 @@ Bugfix release: avatar robustness and stream-selection hardening. No API changes
 Initial prototype: InnerTube client logic, `player.js` resolution, on-device
 PO tokens, extraction cache and diagnostic harness.
 
-[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/dipodev20/kmep/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/dipodev20/kmep/compare/v0.4.3...v0.5.0
 [0.3.1]: https://github.com/dipodev20/kmep/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dipodev20/kmep/compare/v0.2.0...v0.3.0

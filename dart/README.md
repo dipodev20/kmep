@@ -8,11 +8,11 @@ See the [repository README](../README.md) for the full overview and integration 
 
 ## Install
 
-Release **0.5.0** is available on pub.dev:
+Release **0.5.1** is available on pub.dev:
 
 ```yaml
 dependencies:
-  kmep: ^0.5.0
+  kmep: ^0.5.1
 ```
 
 Or pin the GitHub tag:
@@ -22,7 +22,7 @@ dependencies:
   kmep:
     git:
       url: https://github.com/dipodev20/kmep
-      ref: v0.5.0
+      ref: v0.5.1
       path: dart
 ```
 
@@ -96,7 +96,7 @@ GPL-3.0-or-later. Derivatives must remain open under GPLv3 and credit this proje
 
 Чистая Dart-библиотека извлечения данных YouTube для Flutter и Dart-приложений. Полное описание и интеграция — в [README репозитория](../README.md).
 
-Релиз **0.5.0** доступен на pub.dev (`kmep: ^0.5.0`) и по тегу GitHub `v0.5.0`.
+Релиз **0.5.1** доступен на pub.dev (`kmep: ^0.5.1`) и по тегу GitHub `v0.5.1`.
 
 Клиенты по умолчанию: **VISIONOS** (основной), **IOS_PRODUCER** (запасной) и **HLS-фолбэк** из ответа VISIONOS; при отклонении прямых потоков порядок: HLS → `IOS_PRODUCER` → повтор VISIONOS с новым `visitorData`. Остальные конфигурации InnerTube в `ClientRegistry` не являются основным порядком приоритета. Кандидаты проверяются Range-запросами; при `TIMEOUT` выполняется один холодный повтор без кэша.
 

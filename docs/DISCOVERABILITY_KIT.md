@@ -12,8 +12,8 @@ GPL-3.0-or-later.
 
 ### Installation
 
-- pub.dev: `kmep: ^0.5.0` — https://pub.dev/packages/kmep
-- GitHub tag: `v0.5.0` — https://github.com/dipodev20/kmep
+- pub.dev: `kmep: ^0.5.1` — https://pub.dev/packages/kmep
+- GitHub tag: `v0.5.1` — https://github.com/dipodev20/kmep
 
 ### Application on KMEP
 
@@ -52,7 +52,7 @@ VISIONOS, запасной IOS_PRODUCER и HLS-фолбэк, Range-провер�
 поиск, каналы, плейлисты и комментарии. Без JVM, Python и сервера.
 Лицензия GPL-3.0-or-later.
 
-Установка: pub.dev `kmep: ^0.5.0` или GitHub-тег `v0.5.0`.
+Установка: pub.dev `kmep: ^0.5.1` или GitHub-тег `v0.5.1`.
 
 Приложение на KMEP: **Vidora** — неофициальный Android-клиент,
 https://dipodev20.github.io/vidora-app/ (APK доступен на сайте). Исходный код
