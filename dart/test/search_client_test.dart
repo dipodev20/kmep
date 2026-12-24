@@ -14,6 +14,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:test/test.dart';
 import 'package:kmep/kmep.dart';
 import 'package:kmep/src/search/search_client.dart';
@@ -119,6 +123,119 @@ void main() {
         'videoRenderer': {'title': 'no id here'},
       };
       expect(parseSearchResults(response), isEmpty);
+    });
+
+    test('extracts continuation token and estimated result count', () {
+      final response = {
+        'estimatedResults': '123456',
+        'contents': {
+          'twoColumnSearchResultsRenderer': {
+            'primaryContents': {
+              'sectionListRenderer': {
+                'contents': [
+                  {
+                    'itemSectionRenderer': {
+                      'contents': [
+                        {
+                          'videoRenderer': {
+                            'videoId': 'vid1',
+                            'title': {'simpleText': 'First'},
+                          },
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    'continuationItemRenderer': {
+                      'continuationEndpoint': {
+                        'continuationCommand': {'token': 'NEXT_PAGE_TOKEN'},
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        'header': {
+          'searchHeaderRenderer': {
+            'chipBar': {
+              'chipCloudRenderer': {
+                'chips': [
+                  {
+                    'chipCloudChipRenderer': {
+                      'navigationEndpoint': {
+                        'continuationCommand': {'token': 'CHIP_TOKEN'},
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      };
+
+      final page = parseSearchResultPage(response);
+      expect(page.results.map((r) => r.videoId), ['vid1']);
+      expect(page.continuation, 'NEXT_PAGE_TOKEN');
+      expect(page.estimatedResults, 123456);
+    });
+
+    test('returns null continuation when there is no next page', () {
+      final response = {
+        'videoRenderer': {'videoId': 'only', 'title': {'simpleText': 'x'}},
+      };
+      final page = parseSearchResultPage(response);
+      expect(page.results, hasLength(1));
+      expect(page.continuation, isNull);
+      expect(page.estimatedResults, isNull);
+    });
+  });
+
+  group('SearchClient requests', () {
+    test('sends hl/gl context and continuation token', () async {
+      final bodies = <Map<String, dynamic>>[];
+      final mock = MockClient((req) async {
+        bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return http.Response(
+          jsonEncode({
+            'videoRenderer': {
+              'videoId': 'v1',
+              'title': {'simpleText': 'One'},
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      final first = await client.search('music');
+      expect(first.results.single.videoId, 'v1');
+      final next = await client.search('music', continuation: 'TOKEN');
+      expect(next.results, hasLength(1));
+
+      final ctx = bodies[0]['context']['client'] as Map;
+      expect(ctx['hl'], 'ru');
+      expect(ctx['gl'], 'RU');
+      expect(bodies[0]['query'], 'music');
+
+      expect(bodies[1]['continuation'], 'TOKEN');
+      expect(bodies[1].containsKey('query'), isFalse);
+      expect((bodies[1]['context']['client'] as Map)['gl'], 'RU');
+    });
+
+    test('sends different gl for US region', () async {
+      Map<String, dynamic>? body;
+      final mock = MockClient((req) async {
+        body = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response('{}', 200,
+            headers: {'content-type': 'application/json'});
+      });
+      final client = SearchClient(hl: 'en', gl: 'US', httpClient: mock);
+      await client.search('music');
+      expect((body!['context']['client'] as Map)['hl'], 'en');
+      expect((body!['context']['client'] as Map)['gl'], 'US');
     });
   });
 
