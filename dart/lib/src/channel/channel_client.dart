@@ -306,8 +306,8 @@ class ChannelClient {
     }
     // Старый header: c4TabbedHeaderRenderer.avatar.thumbnails.
     if (avatars.isEmpty) {
-      addAvatarList(resp['header']?['c4TabbedHeaderRenderer']?['avatar']
-          ?['thumbnails']);
+      addAvatarList(
+          resp['header']?['c4TabbedHeaderRenderer']?['avatar']?['thumbnails']);
     }
     // Последний шанс: аватар владельца в любом узле ответа.
     if (avatars.isEmpty) {
@@ -487,8 +487,8 @@ class ChannelClient {
                   '';
             }
             if (channelAvatar.isEmpty) {
-              channelAvatar = avatarUrlFromList(
-                  owner['thumbnail']?['thumbnails']);
+              channelAvatar =
+                  avatarUrlFromList(owner['thumbnail']?['thumbnails']);
             }
           }
         }
@@ -510,7 +510,8 @@ class ChannelClient {
         if (channelAvatar.isEmpty) {
           final owner = node['videoOwnerRenderer'];
           if (owner is Map) {
-            channelAvatar = avatarUrlFromList(owner['thumbnail']?['thumbnails']);
+            channelAvatar =
+                avatarUrlFromList(owner['thumbnail']?['thumbnails']);
           }
         }
       });

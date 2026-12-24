@@ -27,6 +27,13 @@ Search pagination release: continuation tokens are now parsed and returned.
 
 - Search pages no longer lose the next-page token that YouTube already returns.
 
+### Packaging
+
+- `example/example.dart` is now included in the published package.
+- Shortened the pubspec description to fit pub.dev limits and formatted the
+  Dart sources; fixed an unresolved dartdoc reference.
+- `pana` score: 160/160.
+
 ### По-русски
 
 - `SearchClient.search` теперь разбирает continuation-токен и `estimatedResults`
@@ -34,6 +41,9 @@ Search pagination release: continuation tokens are now parsed and returned.
   следующих страниц через `SearchResultPage.continuation`.
 - Добавлены тесты разбора continuation/estimatedResults и передачи `hl`, `gl`
   и continuation в запросы поиска InnerTube.
+- `example/example.dart` теперь входит в публикуемый пакет; описание pubspec
+  сокращено под лимит pub.dev, исходники отформатированы, исправлена
+  dartdoc-ссылка. Оценка `pana`: 160/160.
 
 ## [0.5.0] — 2026-12-23
 

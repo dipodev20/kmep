@@ -90,6 +90,9 @@ final results = await kmep.search('lofi hip hop');
 For plain Dart/server targets use `NodeProcessJsRuntime` from the package; for
 Flutter use `WebViewJsRuntime` from `flutter_integration/`.
 
+A runnable plain-Dart example is included in the published package:
+[`dart/example/example.dart`](dart/example/example.dart).
+
 ## Features
 
 - Video metadata and typed stream candidates with HLS fallback.
@@ -168,6 +171,8 @@ dependencies:
 ```
 
 Для Flutter используйте `WebViewJsRuntime` из `flutter_integration/`, для Dart/CLI — `NodeProcessJsRuntime` из пакета.
+
+Запускаемый пример на чистом Dart включён в опубликованный пакет: [`dart/example/example.dart`](dart/example/example.dart).
 
 ## Приложение на KMEP
 

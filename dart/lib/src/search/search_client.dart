@@ -293,10 +293,9 @@ VideoSearchResult? _lockupToRelatedItem(Map<String, dynamic> lockup) {
   final id = lockup['contentId']?.toString();
   if (id == null || id.isEmpty) return null;
   final meta = lockup['metadata']?['lockupMetadataViewModel'];
-  final title = (meta?['title']?['content'] ??
-          meta?['title']?['simpleText'] ??
-          '')
-      .toString();
+  final title =
+      (meta?['title']?['content'] ?? meta?['title']?['simpleText'] ?? '')
+          .toString();
   var channel = '';
   final rows = meta?['metadata']?['contentMetadataViewModel']?['metadataRows'];
   if (rows is List) {
@@ -314,8 +313,8 @@ VideoSearchResult? _lockupToRelatedItem(Map<String, dynamic> lockup) {
     }
   }
   var thumb = '';
-  final srcs = lockup['contentImage']?['thumbnailViewModel']?['image']
-      ?['sources'];
+  final srcs =
+      lockup['contentImage']?['thumbnailViewModel']?['image']?['sources'];
   if (srcs is List && srcs.isNotEmpty && srcs.last is Map) {
     thumb = (srcs.last as Map)['url']?.toString() ?? '';
   }

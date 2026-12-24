@@ -1,9 +1,7 @@
 name: kmep
 description: >
-  Pure-Dart YouTube extraction library for Flutter and Dart: VISIONOS and
-  IOS_PRODUCER InnerTube clients with HLS fallback, typed video/stream bundles,
-  on-device player.js execution and BotGuard PO tokens, search, channels,
-  playlists and comments. No JVM, no Python, no server.
+  Pure-Dart YouTube extraction library: InnerTube clients, HLS fallback,
+  player.js + BotGuard PO tokens, search, channels, playlists and comments.
 version: 0.5.1
 license: GPL-3.0-or-later
 homepage: https://github.com/dipodev20/kmep

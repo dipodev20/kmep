@@ -2,6 +2,5 @@
 # публикуемого пакета (жирный дамп player.js и исследовательские JS).
 player_js_dump.js
 tool/
-example/
 # Кэш и локальные артефакты
 .dart_tool/

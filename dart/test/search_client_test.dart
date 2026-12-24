@@ -114,8 +114,7 @@ void main() {
         },
       };
       final results = parseSearchResults(response);
-      expect(results.single.channelAvatar,
-          'https://yt3.ggpht.com/avatar=s88');
+      expect(results.single.channelAvatar, 'https://yt3.ggpht.com/avatar=s88');
     });
 
     test('skips renderers with no videoId', () {
@@ -184,7 +183,10 @@ void main() {
 
     test('returns null continuation when there is no next page', () {
       final response = {
-        'videoRenderer': {'videoId': 'only', 'title': {'simpleText': 'x'}},
+        'videoRenderer': {
+          'videoId': 'only',
+          'title': {'simpleText': 'x'}
+        },
       };
       final page = parseSearchResultPage(response);
       expect(page.results, hasLength(1));

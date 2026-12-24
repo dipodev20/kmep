@@ -68,8 +68,7 @@ void main() {
       );
     });
 
-    test('extracts and normalizes avatars from modern and nested variants',
-        () {
+    test('extracts and normalizes avatars from modern and nested variants', () {
       Map<String, dynamic> pageWithAuthor(Map<String, dynamic> author) => {
             'onResponseReceivedEndpoints': [
               {
@@ -91,7 +90,10 @@ void main() {
                     'payload': {
                       'commentEntityPayload': {
                         'key': 'k1',
-                        'properties': {'commentId': 'C1', 'content': {'content': 'x'}},
+                        'properties': {
+                          'commentId': 'C1',
+                          'content': {'content': 'x'}
+                        },
                         'author': author,
                         'toolbar': {},
                       },

@@ -145,8 +145,8 @@ class InnerTubeClient {
       throw KMEPException(KMEPErrorCode.timeout, 'Request timed out on $op',
           clientId: config.id, cause: e);
     } on FormatException catch (e) {
-      throw KMEPException(KMEPErrorCode.parseError,
-          'Invalid JSON on $op: ${e.message}',
+      throw KMEPException(
+          KMEPErrorCode.parseError, 'Invalid JSON on $op: ${e.message}',
           clientId: config.id, cause: e);
     } catch (e) {
       if (e is TimeoutException) {

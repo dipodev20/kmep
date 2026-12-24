@@ -319,8 +319,8 @@ class StreamResolver {
 
   String? _bootstrappedFor;
 
-  /// Session cache state: true when player.js for [applyPlayerJs] was
-  /// successfully bootstrapped in this runtime.
+  /// Session cache state: true when player.js was successfully bootstrapped
+  /// in this runtime for [warmup] or [resolve].
   bool get isBootstrapped => _bootstrappedFor != null;
 
   /// Resets the session player.js/nsig cache so the next resolve downloads
