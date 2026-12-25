@@ -2,7 +2,7 @@ name: kmep
 description: >
   Pure-Dart YouTube extraction library: InnerTube clients, HLS fallback,
   player.js + BotGuard PO tokens, search, channels, playlists and comments.
-version: 0.5.1
+version: 0.5.2
 license: GPL-3.0-or-later
 homepage: https://github.com/dipodev20/kmep
 repository: https://github.com/dipodev20/kmep

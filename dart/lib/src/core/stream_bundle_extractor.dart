@@ -106,6 +106,19 @@ class StreamBundleExtractor {
     }
   }
 
+  /// Итоговый код, когда ни один клиент не дал потоков: объяснимые причины
+  /// (AGE/GEO/BOT_CHECK) важнее общего NO_STREAMS, иначе UI показывает
+  /// «нет потоков» вместо понятного диагноза.
+  KMEPErrorCode _terminalErrorCode(Map<String, String> errors) {
+    final codes = errors.values.toSet();
+    if (codes.contains(KMEPErrorCode.age.name)) return KMEPErrorCode.age;
+    if (codes.contains(KMEPErrorCode.geo.name)) return KMEPErrorCode.geo;
+    if (codes.contains(KMEPErrorCode.botCheck.name)) {
+      return KMEPErrorCode.botCheck;
+    }
+    return KMEPErrorCode.noStreams;
+  }
+
   Future<StreamBundle> _extractInternal(
     String videoId, {
     required bool validateRange,
@@ -385,7 +398,7 @@ class StreamBundleExtractor {
             );
           }
           throw KMEPException(
-            KMEPErrorCode.noStreams,
+            _terminalErrorCode(errors),
             'No stream candidates: $errors',
           );
         }
@@ -531,13 +544,13 @@ class StreamBundleExtractor {
         }
 
         throw KMEPException(
-          KMEPErrorCode.noStreams,
+          _terminalErrorCode(errors),
           'No Range-validated stream candidates: $errors',
         );
       }
 
       throw KMEPException(
-        KMEPErrorCode.noStreams,
+        _terminalErrorCode(errors),
         'All stream candidates exhausted: $errors',
       );
     } catch (e) {

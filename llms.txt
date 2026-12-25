@@ -5,12 +5,12 @@
 > bundles, search results, channels, playlists and comments in-process — no JVM,
 > no Python runtime and no backend server.
 
-- Version: 0.5.1
+- Version: 0.5.2
 - License: GPL-3.0-or-later
 - Repository: https://github.com/dipodev20/kmep
 - Pub.dev: https://pub.dev/packages/kmep
 
-## Stream extraction (0.5.1)
+## Stream extraction (0.5.2)
 
 - Primary client: VISIONOS (keyless direct URLs, quality available from the client, up to 2160p where offered).
 - Fallback client: IOS_PRODUCER (keyless H.264/mp4a up to 1080p).
@@ -28,7 +28,7 @@ pub.dev:
 
 ```yaml
 dependencies:
-  kmep: ^0.5.1
+  kmep: ^0.5.2
 ```
 
 GitHub tag:
@@ -38,7 +38,7 @@ dependencies:
   kmep:
     git:
       url: https://github.com/dipodev20/kmep
-      ref: v0.5.1
+      ref: v0.5.2
       path: dart
 ```
 

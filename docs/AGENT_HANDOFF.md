@@ -2,7 +2,7 @@
 
 ## English
 
-### Current architecture (v0.5.1)
+### Current architecture (v0.5.2)
 
 - `Kmep` facade in `dart/lib/src/kmep_client.dart` wraps `ExtractionOrchestrator`.
 - Stream extraction uses `StreamBundleExtractor`:
@@ -51,7 +51,7 @@ private tokens, IP addresses or personal files.
 
 ## Русский
 
-### Текущая архитектура (v0.5.1)
+### Текущая архитектура (v0.5.2)
 
 - Фасад `Kmep` (`dart/lib/src/kmep_client.dart`) оборачивает `ExtractionOrchestrator`.
 - Извлечение потоков идёт через `StreamBundleExtractor`:

@@ -1,5 +1,5 @@
 {
-  "kmep_version": "0.5.1",
+  "kmep_version": "0.5.2",
   "client_priority": [
     "VISIONOS",
     "IOS_PRODUCER"

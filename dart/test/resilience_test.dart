@@ -22,15 +22,36 @@ void main() {
       expect(codeFor('Sign in to confirm you are not a bot'),
           KMEPErrorCode.botCheck);
       expect(codeFor('Sign in to confirm your age'), KMEPErrorCode.age);
+      expect(codeFor('Войдите в аккаунт, чтобы подтвердить, что вы не бот'),
+          KMEPErrorCode.botCheck);
+      expect(codeFor('This video may be inappropriate for some users.'),
+          KMEPErrorCode.age);
+      expect(codeFor('Видео недоступно в вашей стране'), KMEPErrorCode.geo);
       expect(
           codeFor(
               'The uploader has not made this video available in your country'),
           KMEPErrorCode.geo);
+      expect(codeFor('Видео недоступно'), KMEPErrorCode.unavailable);
       expect(KMEPErrorCode.botCheck.reasonCode, 'BOT_CHECK');
       expect(KMEPErrorCode.http403.reasonCode, 'HTTP_403');
       expect(KMEPErrorCode.nsigFail.reasonCode, 'JS_ERROR');
       expect(KMEPErrorCode.parseError.reasonCode, 'PARSE_ERROR');
       expect(KMEPErrorCode.timeout.reasonCode, 'TIMEOUT');
+    });
+
+    test('localized age gate with desktopLegacyAgeGateReason is AGE', () {
+      try {
+        PlayerParser.parse({
+          'playabilityStatus': {
+            'status': 'LOGIN_REQUIRED',
+            'reason': 'Войдите в свой аккаунт',
+            'desktopLegacyAgeGateReason': 1,
+          },
+        }, fallbackVideoId: 'x');
+        fail('expected KMEPException');
+      } on KMEPException catch (e) {
+        expect(e.code, KMEPErrorCode.age);
+      }
     });
   });
 

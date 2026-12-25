@@ -10,6 +10,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Multi-site support is explicitly out of scope for the 1.0 horizon.
 
+## [0.5.2] — 2026-12-25
+
+Age-gate error classification release.
+
+### Fixed
+
+- **Localized age gate** — `PlayerParser` now detects `AGE` from
+  `playabilityStatus.desktopLegacyAgeGateReason`, from localized
+  `reason`/`subreason`/`errorScreen` text (Russian «Войдите в свой аккаунт»,
+  «возраст», «взросл»), and from `This video may be inappropriate for some
+  users.` instead of falling back to `unavailable`.
+- **Localized bot-check/geo** — Russian bot-check («подтвердить, что вы не
+  бот») and geo reasons are classified as `BOT_CHECK` / `GEO`.
+- **Terminal error propagation** — when every client fails for an explainable
+  reason, `StreamBundleExtractor` now throws `AGE` / `GEO` / `BOT_CHECK`
+  instead of generic `NO_STREAMS`.
+
+### Tests
+
+- Added parser tests for localized age/bot/geo reasons and a stream-bundle
+  test asserting `AGE` propagation when all clients are age-gated.
+
+### По-русски
+
+- Возрастное ограничение теперь распознаётся по
+  `playabilityStatus.desktopLegacyAgeGateReason`, локализованным строкам
+  (включая русское «Войдите в свой аккаунт») и формулировке
+  `This video may be inappropriate for some users.` — вместо `unavailable`.
+- Русские бот-чек и гео-причины классифицируются как `BOT_CHECK` / `GEO`.
+- `StreamBundleExtractor` пробрасывает `AGE` / `GEO` / `BOT_CHECK` вместо
+  общего `NO_STREAMS`, когда все клиенты упали по понятной причине.
+- Добавлены тесты парсера и проброса `AGE`.
+
 ## [0.5.1] — 2026-12-24
 
 Search pagination release: continuation tokens are now parsed and returned.
@@ -119,7 +152,8 @@ Bugfix release: avatar robustness and stream-selection hardening. No API changes
 Initial prototype: InnerTube client logic, `player.js` resolution, on-device
 PO tokens, extraction cache and diagnostic harness.
 
-[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/dipodev20/kmep/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/dipodev20/kmep/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/dipodev20/kmep/compare/v0.4.3...v0.5.0
 [0.3.1]: https://github.com/dipodev20/kmep/compare/v0.3.0...v0.3.1

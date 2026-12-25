@@ -30,7 +30,7 @@ class PlayerParser {
       final reason = playabilityStatus?['reason']?.toString() ??
           'Video unavailable ($status)';
       throw KMEPException(
-        _classifyPlayabilityError(status, reason),
+        _classifyPlayabilityError(playabilityStatus, reason),
         reason,
       );
     }
@@ -125,17 +125,30 @@ class PlayerParser {
   }
 
   static KMEPErrorCode _classifyPlayabilityError(
-      String? status, String reason) {
-    final lower = reason.toLowerCase();
+      Map<String, dynamic>? playabilityStatus, String reason) {
+    final ageGate = playabilityStatus?['desktopLegacyAgeGateReason'];
+    if (ageGate == true ||
+        (ageGate is num && ageGate != 0) ||
+        (ageGate is String && ageGate.isNotEmpty && ageGate != '0')) {
+      return KMEPErrorCode.age;
+    }
+    final lower = _playabilityText(playabilityStatus, reason).toLowerCase();
     if (lower.contains('age') ||
         lower.contains('confirm your age') ||
         lower.contains('age-restricted') ||
-        lower.contains('age restricted')) {
+        lower.contains('age restricted') ||
+        lower.contains('возраст') ||
+        lower.contains('взросл') ||
+        lower.contains('18+') ||
+        lower.contains('inappropriate for some users') ||
+        lower.contains('mature')) {
       return KMEPErrorCode.age;
     }
     if (lower.contains('bot') ||
         lower.contains('unusual traffic') ||
         lower.contains('not a robot') ||
+        lower.contains('робот') ||
+        lower.contains('не бот') ||
         (lower.contains('sign in to confirm') && !lower.contains('age'))) {
       return KMEPErrorCode.botCheck;
     }
@@ -143,13 +156,29 @@ class PlayerParser {
         lower.contains('region') ||
         lower.contains('geo') ||
         lower.contains('location') ||
-        lower.contains('not available in your')) {
+        lower.contains('not available in your') ||
+        lower.contains('стране') ||
+        lower.contains('регион') ||
+        lower.contains('местоположен')) {
       return KMEPErrorCode.geo;
     }
     if (lower.contains('restricted')) {
       return KMEPErrorCode.age;
     }
     return KMEPErrorCode.unavailable;
+  }
+
+  static String _playabilityText(
+      Map<String, dynamic>? playabilityStatus, String reason) {
+    if (playabilityStatus == null) return reason;
+    final buffer = StringBuffer(reason);
+    for (final key in const ['subreason', 'errorScreen']) {
+      final value = playabilityStatus[key];
+      if (value == null) continue;
+      buffer.write(' ');
+      buffer.write(value is String ? value : value.toString());
+    }
+    return buffer.toString();
   }
 
   static String _extractCodec(String mimeType) {

@@ -766,6 +766,28 @@ void main() {
     expect(bundle.candidates.first.muxed?.suspicious, isTrue);
     orchestrator.dispose();
   });
+
+  test('all clients age-gated propagates AGE instead of NO_STREAMS', () async {
+    final orchestrator = build(
+      priority: const ['VISIONOS', 'IOS_PRODUCER'],
+      player: (_) => {
+        'playabilityStatus': {
+          'status': 'LOGIN_REQUIRED',
+          'reason': 'Войдите в свой аккаунт',
+          'desktopLegacyAgeGateReason': 1,
+        },
+      },
+      range: (req) async => http.Response('forbidden', 403),
+    );
+
+    await expectLater(
+      orchestrator.getPlayableStreams('vid1'),
+      throwsA(isA<KMEPException>()
+          .having((e) => e.code, 'code', KMEPErrorCode.age)
+          .having((e) => e.message, 'message', contains('age'))),
+    );
+    orchestrator.dispose();
+  });
 }
 
 Map<String, dynamic> _response({
