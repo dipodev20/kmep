@@ -9,6 +9,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kmep/kmep.dart';
 import 'package:test/test.dart';
 
 Map<String, dynamic> _loadJson(String name) =>
@@ -67,4 +70,36 @@ void main() {
           isFalse);
     });
   });
+  group('Shorts filter request', () {
+    test('uses live Shorts chip filter on first page, continuation only on next',
+        () async {
+      expect(kShortsSearchParams, 'EgIQCQ==');
+      final bodies = <Map<String, dynamic>>[];
+      final mock = MockClient((req) async {
+        bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+        final name = bodies.length == 1
+            ? 'shorts_search_ru.json'
+            : 'shorts_search_us.json';
+        return http.Response(
+          File('test/fixtures/$name').readAsStringSync(),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      final first = await client.shortsFeed(query: 'музыка');
+      expect(first.items, isNotEmpty);
+      expect(bodies[0]['params'], 'EgIQCQ==');
+      expect((bodies[0]['context']['client'] as Map)['hl'], 'ru');
+      expect((bodies[0]['context']['client'] as Map)['gl'], 'RU');
+
+      final next = await client.shortsFeed(
+          query: 'музыка', continuation: first.continuation);
+      expect(next.items, isNotEmpty);
+      expect(bodies[1].containsKey('params'), isFalse);
+      expect(bodies[1]['continuation'], first.continuation);
+    });
+  });
+
 }
+

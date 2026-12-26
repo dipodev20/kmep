@@ -30,8 +30,9 @@ class ShortsFeedPage {
 }
 
 /// InnerTube search filter (protobuf, base64) that returns only Shorts —
-/// the same one YouTube's own "Shorts" search chip sends.
-const String kShortsSearchParams = '8gEBGgIgAQ==';
+/// the same one YouTube's own "Shorts" search chip sends. Живая проверка
+/// 2026-12-26: старый 8gEBGgIgAQ== давал обычный поиск с полками Shorts.
+const String kShortsSearchParams = 'EgIQCQ==';
 
 /// InnerTube search filter that YouTube's "Live now" chip sends. Returns
 /// only currently running broadcasts.
