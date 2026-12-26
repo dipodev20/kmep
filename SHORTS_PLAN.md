@@ -25,14 +25,14 @@ Vidora, `main` and release tags are not touched in this stage.
 
 ## Этап 1. Фикстуры (живые срезы)
 
-- [ ] Добавить обрезанные реальные фикстуры:
+- [x] Добавить обрезанные реальные фикстуры:
   - поиск Shorts RU и US;
   - свайп-лента (первая и вторая страницы, с prefetch и без);
   - вкладка Shorts канала;
   - watch-страница Shorts с `isShortsEligible`/`isFamilySafe`;
   - возрастное ограничение (playerResponse `LOGIN_REQUIRED`/age и
     prefetch с `isFamilySafe=false`).
-- [ ] Зафиксировать происхождение фикстур в тестах/доке.
+- [x] Зафиксировать происхождение фикстур в тестах/доке.
 
 ## Этап 2. KMEP: лента и поиск Shorts
 

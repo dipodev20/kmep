@@ -1,0 +1,18 @@
+{
+  "playabilityStatus": {
+    "status": "LOGIN_REQUIRED",
+    "reason": "Sign in to confirm your age",
+    "desktopLegacyAgeGateReason": 1
+  },
+  "videoDetails": {
+    "videoId": "ageShort1",
+    "title": "Age restricted short",
+    "lengthSeconds": "30"
+  },
+  "microformat": {
+    "playerMicroformatRenderer": {
+      "isFamilySafe": false,
+      "isShortsEligible": true
+    }
+  }
+}
