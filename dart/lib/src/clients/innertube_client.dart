@@ -89,6 +89,17 @@ class InnerTubeClient {
     return _post(config.browseEndpoint(), body, 'browse');
   }
 
+  /// One `live_chat/get_live_chat` request. [continuation] comes from
+  /// `/next` (`liveChatRenderer`) or a previous chat response.
+  Future<Map<String, dynamic>> fetchLiveChat(String continuation,
+      {String hl = 'en', String gl = 'US'}) async {
+    final body = {
+      'context': config.buildContext(hl: hl, gl: gl),
+      'continuation': continuation,
+    };
+    return _post(config.liveChatEndpoint(), body, 'live_chat');
+  }
+
   /// [params] — InnerTube-фильтры поиска в protobuf-base64 (например
   /// '8gEBGgIgAQ==' = только шортсы, как чип «Shorts» в поиске YouTube).
   Future<Map<String, dynamic>> fetchSearch(String query,

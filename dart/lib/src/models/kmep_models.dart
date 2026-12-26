@@ -364,6 +364,16 @@ class VideoSearchResult {
   final String uploadDate;
   final bool isShort;
 
+  /// Current live broadcast (metadata badge LIVE_NOW), not title heuristics.
+  final bool isLive;
+
+  /// Finished live broadcast (localized "Streamed ..." marker in
+  /// `publishedTimeText`), distinct from a regular uploaded video.
+  final bool isStreamRecording;
+
+  /// Concurrent viewers for a live broadcast, when YouTube exposes it.
+  final int liveViewerCount;
+
   const VideoSearchResult({
     required this.videoId,
     required this.title,
@@ -374,6 +384,9 @@ class VideoSearchResult {
     required this.uploadDate,
     this.channelAvatar = '',
     this.isShort = false,
+    this.isLive = false,
+    this.isStreamRecording = false,
+    this.liveViewerCount = 0,
   });
 
   Map<String, dynamic> toJson() => {
@@ -386,7 +399,68 @@ class VideoSearchResult {
         'thumbnailUrl': thumbnailUrl,
         'uploadDate': uploadDate,
         'isShort': isShort,
+        'isLive': isLive,
+        'isStreamRecording': isStreamRecording,
+        'liveViewerCount': liveViewerCount,
       };
+}
+
+/// One read-only live chat message from `live_chat/get_live_chat`.
+class LiveChatMessage {
+  final String id;
+  final String authorName;
+  final String authorPhoto;
+  final String text;
+  final String authorChannelId;
+  final int timestampUsec;
+
+  const LiveChatMessage({
+    required this.id,
+    required this.authorName,
+    required this.authorPhoto,
+    required this.text,
+    this.authorChannelId = '',
+    this.timestampUsec = 0,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'authorName': authorName,
+        'authorPhoto': authorPhoto,
+        'text': text,
+        'authorChannelId': authorChannelId,
+        'timestampUsec': timestampUsec,
+      };
+}
+
+/// Start/poll result for a live broadcast chat. [continuation] is the
+/// token for the next `get_live_chat` request; null means chat/stream ended.
+class LiveChatStart {
+  final String? continuation;
+  final int? viewerCount;
+  final bool isLive;
+  final String title;
+  final String channelName;
+
+  const LiveChatStart({
+    this.continuation,
+    this.viewerCount,
+    this.isLive = false,
+    this.title = '',
+    this.channelName = '',
+  });
+}
+
+class LiveChatPage {
+  final List<LiveChatMessage> messages;
+  final String? continuation;
+  final bool ended;
+
+  const LiveChatPage({
+    required this.messages,
+    this.continuation,
+    this.ended = false,
+  });
 }
 
 class SearchResultPage {

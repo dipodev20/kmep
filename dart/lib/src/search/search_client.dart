@@ -33,6 +33,10 @@ class ShortsFeedPage {
 /// the same one YouTube's own "Shorts" search chip sends.
 const String kShortsSearchParams = '8gEBGgIgAQ==';
 
+/// InnerTube search filter that YouTube's "Live now" chip sends. Returns
+/// only currently running broadcasts.
+const String kLiveSearchParams = 'EgJAAQ%3D%3D';
+
 /// Search and shorts-feed extraction. Does not need a [JsRuntime] or a
 /// PO token provider — YouTube's `/search` endpoint is far more tolerant
 /// than `/player` and works reliably on the WEB client alone.
@@ -55,10 +59,16 @@ class SearchClient {
   final String _gl;
 
   /// Regular YouTube search. [continuation] paginates a previous result.
-  Future<SearchResultPage> search(String query, {String? continuation}) async {
+  /// [params] is an optional InnerTube filter (e.g. [kLiveSearchParams]).
+  Future<SearchResultPage> search(
+    String query, {
+    String? continuation,
+    String? params,
+  }) async {
     final resp = await _client.fetchSearch(
       query,
       continuation: continuation,
+      params: params,
       hl: _hl,
       gl: _gl,
     );
@@ -340,8 +350,14 @@ VideoSearchResult? _rendererToItem(Map<String, dynamic> r) {
       '';
   final lengthText = runsText(r['lengthText']);
   final durationSeconds = lengthText != null ? lengthToSeconds(lengthText) : 0;
-  final viewCountText = runsText(r['viewCountText']);
+  final viewCountText =
+      runsText(r['viewCountText']) ?? runsText(r['shortViewCountText']);
   final viewCount = viewCountText != null ? viewsFromText(viewCountText) : 0;
+  final publishedText = runsText(r['publishedTimeText']) ?? '';
+  final isLive = _isLiveRenderer(r);
+  final isStreamRecording = !isLive && _isStreamRecordingText(publishedText);
+  final liveViewerCount =
+      isLive && viewCountText != null ? parseCountFromText(viewCountText) : 0;
 
   return VideoSearchResult(
     videoId: id,
@@ -351,8 +367,81 @@ VideoSearchResult? _rendererToItem(Map<String, dynamic> r) {
     durationSeconds: durationSeconds,
     viewCount: viewCount,
     thumbnailUrl: thumbnailUrlOf(r),
-    uploadDate: runsText(r['publishedTimeText']) ?? '',
+    uploadDate: publishedText,
+    isLive: isLive,
+    isStreamRecording: isStreamRecording,
+    liveViewerCount: liveViewerCount,
   );
+}
+
+/// Detects an active broadcast purely from YouTube metadata badges/live
+/// overlay style, never from the title.
+bool _isLiveRenderer(Map<String, dynamic> r) {
+  final badges = r['badges'];
+  if (badges is List) {
+    for (final b in badges) {
+      if (b is! Map) continue;
+      final m = b['metadataBadgeRenderer'];
+      if (m is! Map) continue;
+      final style = m['style']?.toString() ?? '';
+      final icon = m['icon'];
+      final iconType = icon is Map ? icon['iconType']?.toString() : null;
+      if (style == 'BADGE_STYLE_TYPE_LIVE_NOW' || iconType == 'LIVE') {
+        return true;
+      }
+    }
+  }
+  final overlays = r['thumbnailOverlays'];
+  if (overlays is List) {
+    for (final o in overlays) {
+      if (o is! Map) continue;
+      final ts = o['thumbnailOverlayTimeStatusRenderer'];
+      if (ts is Map && ts['style']?.toString() == 'LIVE') return true;
+    }
+  }
+  return false;
+}
+
+/// YouTube localizes this marker; the app ships ru/en, but accept the
+/// common English/Russian shapes so filtering never relies on the title.
+bool _isStreamRecordingText(String text) {
+  final t = text.toLowerCase();
+  if (t.isEmpty) return false;
+  return t.contains('трансляция закончилась') ||
+      t.contains('трансляция завершилась') ||
+      t.contains('streamed ') ||
+      t.startsWith('streamed');
+}
+
+/// Parses localized counts like `"1 234"`, `"4,7 тыс."`, `"1.2M views"`,
+/// `"765 зрителей"`. Returns exact count when no multiplier is present.
+int parseCountFromText(String text) {
+  final cleaned = text.replaceAll('\u00a0', ' ').trim();
+  final m = RegExp(
+    r'([0-9]+(?:[\.,][0-9]+)?)\s*(млрд|млн|тыс\w*|thousand|million|billion|[kmb])?',
+    caseSensitive: false,
+  ).firstMatch(cleaned);
+  if (m == null) return 0;
+  final suffix = (m.group(2) ?? '').toLowerCase();
+  double mult = 1;
+  if (suffix == 'млрд' || suffix == 'billion' || suffix == 'b') {
+    mult = 1000000000;
+  } else if (suffix == 'млн' || suffix == 'million' || suffix == 'm') {
+    mult = 1000000;
+  } else if (suffix.startsWith('тыс') ||
+      suffix == 'thousand' ||
+      suffix == 'k') {
+    mult = 1000;
+  }
+  if (mult == 1) {
+    // No multiplier: keep all digits ("4,321 views" -> 4321).
+    final digits = cleaned.replaceAll(RegExp('[^0-9]'), '');
+    if (digits.isEmpty) return 0;
+    return int.tryParse(digits) ?? 0;
+  }
+  final numberText = m.group(1)!.replaceAll(',', '.');
+  final value = double.tryParse(numberText) ?? 0;
+  return (value * mult).round();
 }
 
 /// Reads InnerTube's `{simpleText}` / `{runs:[{text}]}` text shape.
@@ -385,11 +474,7 @@ int lengthToSeconds(String text) {
 /// Parses a localized view-count string (e.g. `"1.2M views"`) by
 /// stripping everything but digits. Good enough for sorting/display;
 /// not locale-aware beyond that.
-int viewsFromText(String text) {
-  final digits = text.replaceAll(RegExp('[^0-9]'), '');
-  if (digits.isEmpty) return 0;
-  return int.tryParse(digits) ?? 0;
-}
+int viewsFromText(String text) => parseCountFromText(text);
 
 /// Picks the highest-resolution thumbnail URL out of an InnerTube
 /// `thumbnail.thumbnails[]` array, normalizing protocol-relative URLs.

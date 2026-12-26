@@ -102,6 +102,7 @@ class InnerTubeClientConfig {
   Uri browseEndpoint() => _endpoint('browse');
   Uri searchEndpoint() => _endpoint('search');
   Uri nextEndpoint() => _endpoint('next');
+  Uri liveChatEndpoint() => _endpoint('live_chat/get_live_chat');
 
   InnerTubeClientConfig copyWith({
     String? bodyClientName,
