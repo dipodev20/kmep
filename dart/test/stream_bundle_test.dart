@@ -827,6 +827,29 @@ void main() {
     orchestrator.dispose();
   });
 
+
+  test('bot-check/missing microformat keeps isShortsEligible unknown (null)',
+      () async {
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => _response(
+        formats: [
+          _fmt(18, 'https://gv.example/mux18',
+              'video/mp4; codecs="avc1.4, mp4a.4"', height: 360),
+        ],
+      ),
+      metaProvider: _UnknownFlagsMeta(),
+      range: (req) async => http.Response.bytes(List.filled(16, 1), 206,
+          headers: {'content-type': 'video/mp4'}),
+    );
+    final bundle = await orchestrator.getPlayableStreams('vid1');
+    expect(bundle.isShortsEligible, isNull);
+    expect(bundle.isFamilySafe, isNull);
+    expect(bundle.metadata['isShortsEligible'], isNull);
+    expect(bundle.metadata['isFamilySafe'], isNull);
+    orchestrator.dispose();
+  });
+
 }
 
 Map<String, dynamic> _response({
@@ -929,5 +952,14 @@ class _AgeMeta implements WatchPageMetaProvider {
         visitorData: 'VISITOR',
         isFamilySafe: false,
         isAgeRestricted: true,
+      );
+}
+
+class _UnknownFlagsMeta implements WatchPageMetaProvider {
+  @override
+  Future<WatchPageMeta?> fetch(String videoId) async => const WatchPageMeta(
+        signatureTimestamp: 20000,
+        playerJsUrl: 'https://example/base.js',
+        visitorData: 'VISITOR',
       );
 }

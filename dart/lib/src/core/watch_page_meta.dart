@@ -33,7 +33,8 @@ class WatchPageMeta {
   final String? channelAvatar;
 
   /// `microformat.playerMicroformatRenderer.isShortsEligible` из
-  /// ytInitialPlayerResponse (null, если поля нет).
+  /// ytInitialPlayerResponse. null = неизвестно (нет данных: bot-check,
+  /// отсутствует microformat), а не false.
   final bool? isShortsEligible;
 
   /// `microformat.playerMicroformatRenderer.isFamilySafe`; false —

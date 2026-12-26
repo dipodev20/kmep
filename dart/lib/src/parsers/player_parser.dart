@@ -118,8 +118,9 @@ class PlayerParser {
 
   /// Data flag from `microformat.playerMicroformatRenderer.isShortsEligible`
   /// (and the newer `videoDetails.isShortsEligible` fallback). Never uses
-  /// duration/title heuristics.
-  static bool isShortsEligibleResponse(Map<String, dynamic> response) {
+  /// duration/title heuristics. Returns null when data is missing
+  /// (unknown, e.g. bot-check) — not false.
+  static bool? isShortsEligibleResponse(Map<String, dynamic> response) {
     final mf = (response['microformat'] as Map?)?['playerMicroformatRenderer'];
     if (mf is Map && mf['isShortsEligible'] is bool) {
       return mf['isShortsEligible'] as bool;
@@ -128,7 +129,7 @@ class PlayerParser {
     if (vd is Map && vd['isShortsEligible'] is bool) {
       return vd['isShortsEligible'] as bool;
     }
-    return false;
+    return null;
   }
 
   /// True when playabilityStatus points to an age gate (LOGIN_REQUIRED/

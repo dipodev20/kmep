@@ -313,6 +313,28 @@ void main() {
         },
       }, fallbackVideoId: 'v1');
       expect(normal.isShort, isFalse);
+      final unknown = PlayerParser.parse({
+        'playabilityStatus': {'status': 'OK'},
+        'videoDetails': {'videoId': 'u1', 'title': 'Unknown'},
+      }, fallbackVideoId: 'u1').isShort;
+      expect(unknown, isNull);
+    });
+
+    test('bot-check without microformat returns unknown (null), not false', () {
+      final botPlayer = {
+        'playabilityStatus': {
+          'status': 'LOGIN_REQUIRED',
+          'reason': 'Sign in to confirm you\u2019re not a bot',
+        },
+        'videoDetails': {'videoId': 'bot1', 'title': 'Bot check'},
+      };
+      expect(PlayerParser.isShortsEligibleResponse(botPlayer), isNull);
+      final html =
+          File('test/fixtures/watch_bot_check.html').readAsStringSync();
+      final meta = parseWatchPageMetadata(html);
+      expect(meta.isShortsEligible, isNull);
+      expect(meta.isFamilySafe, isNull);
+      expect(meta.isAgeRestricted, isFalse);
     });
 
     test('parseWatchPageMetadata reads live watch HTML fixture', () {

@@ -221,7 +221,10 @@ class VideoInfo {
   final String? category;
   final int? likes;
   final bool isLive;
-  final bool isShort;
+
+  /// `isShortsEligible` data flag: true/false when YouTube sent it,
+  /// null when unknown (bot-check, missing microformat, etc.).
+  final bool? isShort;
   final List<KMEPStream> streams;
   final String? hlsManifestUrl;
 
@@ -241,7 +244,7 @@ class VideoInfo {
     this.category,
     this.likes,
     this.isLive = false,
-    this.isShort = false,
+    this.isShort,
     this.hlsManifestUrl,
   });
 }
