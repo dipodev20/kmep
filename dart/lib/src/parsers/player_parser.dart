@@ -131,6 +131,19 @@ class PlayerParser {
     return false;
   }
 
+  /// True when playabilityStatus points to an age gate (LOGIN_REQUIRED/
+  /// ERROR/UNPLAYABLE with age reason or desktopLegacyAgeGateReason).
+  static bool isAgeRestrictedResponse(Map<String, dynamic> response) {
+    final psRaw = response['playabilityStatus'];
+    if (psRaw is! Map) return false;
+    final ps = psRaw.cast<String, dynamic>();
+    final status = ps['status']?.toString();
+    if (status == 'OK') return false;
+    final reason =
+        ps['reason']?.toString() ?? 'Video unavailable (${status ?? ''})';
+    return _classifyPlayabilityError(ps, reason) == KMEPErrorCode.age;
+  }
+
   static List<Map<String, dynamic>> rawFormats(Map<String, dynamic> response) {
     final streamingData = response['streamingData'] as Map<String, dynamic>?;
     return <Map<String, dynamic>>[

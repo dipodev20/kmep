@@ -811,6 +811,22 @@ void main() {
     orchestrator.dispose();
   });
 
+
+  test('age-restricted watch metadata stops extraction with AGE', () async {
+    final orchestrator = build(
+      priority: const ['VISIONOS'],
+      player: (_) => _response(),
+      metaProvider: _AgeMeta(),
+      range: (req) async => http.Response('forbidden', 403),
+    );
+    await expectLater(
+      orchestrator.getPlayableStreams('vid1'),
+      throwsA(isA<KMEPException>()
+          .having((e) => e.code, 'code', KMEPErrorCode.age)),
+    );
+    orchestrator.dispose();
+  });
+
 }
 
 Map<String, dynamic> _response({
@@ -902,5 +918,16 @@ class _ShortsMeta implements WatchPageMetaProvider {
         visitorData: 'VISITOR',
         isShortsEligible: true,
         isFamilySafe: true,
+      );
+}
+
+class _AgeMeta implements WatchPageMetaProvider {
+  @override
+  Future<WatchPageMeta?> fetch(String videoId) async => const WatchPageMeta(
+        signatureTimestamp: 20000,
+        playerJsUrl: 'https://example/base.js',
+        visitorData: 'VISITOR',
+        isFamilySafe: false,
+        isAgeRestricted: true,
       );
 }

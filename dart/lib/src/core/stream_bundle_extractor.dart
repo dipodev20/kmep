@@ -162,6 +162,13 @@ class StreamBundleExtractor {
       }
     }
 
+    if (meta?.isAgeRestricted == true) {
+      throw KMEPException(
+        KMEPErrorCode.age,
+        'Video is age-restricted (watch metadata)',
+      );
+    }
+
     final perClientTimeout = Duration(milliseconds: config.clientTimeoutMs);
     final errors = <String, String>{};
     final active = <_ClientExtraction>[];
@@ -647,6 +654,8 @@ class StreamBundleExtractor {
                 _microformatBool(metaSource.raw, 'isShortsEligible'),
             'isFamilySafe': meta?.isFamilySafe ??
                 _microformatBool(metaSource.raw, 'isFamilySafe'),
+            'isAgeRestricted': meta?.isAgeRestricted ??
+                PlayerParser.isAgeRestrictedResponse(metaSource.raw),
           },
           'thumbnailUrl': thumbnail.isEmpty ? null : thumbnail,
           'authorAvatarUrl': authorAvatar.isNotEmpty

@@ -49,7 +49,7 @@ Vidora, `main` and release tags are not touched in this stage.
   `VideoInfo`).
 - [x] Починить вкладку Shorts канала (`shortsLockupViewModel`,
   continuation, пустая страница без ошибки).
-- [ ] Возрастные ограничения: помечать `isAgeRestricted`, пропускать
+- [x] Возрастные ограничения: помечать `isAgeRestricted`, пропускать
   такие записи в последовательности; для потока сохранять
   `KMEPErrorCode.age`.
 - [ ] Юнит-тесты на фикстурах + live-проверка RU/US; посчитать реальное

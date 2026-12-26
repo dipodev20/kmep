@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import '../clients/client_configs.dart';
 import '../clients/innertube_client.dart';
 import '../core/avatar_url.dart';
+import '../parsers/player_parser.dart';
 import '../models/kmep_models.dart';
 
 /// A page of the shorts feed: items plus an opaque continuation token
@@ -218,6 +219,7 @@ VideoSearchResult? parseShortsLockup(Map<String, dynamic> lockup) {
     thumbnailUrl: normalizeHttpUrl(thumb),
     uploadDate: date,
     isShort: true,
+    isAgeRestricted: lockup['isAgeRestricted'] == true,
   );
 }
 
@@ -240,6 +242,8 @@ ShortsSequencePage parseShortsSequence(
       final item = _shortsItemFromReelEndpoint(rw);
       if (item == null) continue;
       if (!seen.add(item.videoId)) continue;
+      // Возрастные/взрослые ролики пропускаем в ленте.
+      if (item.isAgeRestricted) continue;
       items.add(item);
     }
   }
@@ -282,8 +286,11 @@ VideoSearchResult? _shortsItemFromReelEndpoint(Map<String, dynamic> rw) {
   var duration = 0;
   var views = 0;
   var date = '';
+  var ageRestricted = false;
   final prefetch = rw['unserializedPrefetchData']?['playerResponse'];
   if (prefetch is Map) {
+    final prefetchMap = prefetch.cast<String, dynamic>();
+    ageRestricted = PlayerParser.isAgeRestrictedResponse(prefetchMap);
     final vd = prefetch['videoDetails'];
     final mf = prefetch['microformat']?['playerMicroformatRenderer'];
     if (vd is Map) {
@@ -305,6 +312,7 @@ VideoSearchResult? _shortsItemFromReelEndpoint(Map<String, dynamic> rw) {
       date = mf['publishDate']?.toString() ??
           mf['uploadDate']?.toString() ??
           '';
+      if (mf['isFamilySafe'] == false) ageRestricted = true;
     }
   }
 
@@ -330,6 +338,7 @@ VideoSearchResult? _shortsItemFromReelEndpoint(Map<String, dynamic> rw) {
     thumbnailUrl: normalizeHttpUrl(thumb),
     uploadDate: date,
     isShort: true,
+    isAgeRestricted: ageRestricted,
   );
 }
 

@@ -353,5 +353,53 @@ void main() {
     });
   });
 
+  group('age restrictions', () {
+    test('sequence skips age-restricted entry from prefetch flags', () {
+      final seen = <String>{};
+      final page = parseShortsSequence(
+          _loadJson('shorts_sequence_age_restricted.json'),
+          seenVideoIds: seen);
+      expect(page.items.map((e) => e.videoId).toList(), ['okShort1']);
+      expect(seen, contains('ageShort1'));
+      expect(page.items.every((e) => !e.isAgeRestricted), isTrue);
+    });
+
+    test('PlayerParser detects age gate fixture', () {
+      expect(PlayerParser.isAgeRestrictedResponse(
+          _loadJson('player_age_restricted.json')), isTrue);
+      expect(PlayerParser.isAgeRestrictedResponse({
+        'playabilityStatus': {'status': 'OK'},
+      }), isFalse);
+    });
+
+    test('watch metadata marks age gate and keeps normal short clean', () {
+      final normal = parseWatchPageMetadata(
+          File('test/fixtures/watch_short.html').readAsStringSync());
+      expect(normal.isAgeRestricted, isFalse);
+      final agePayload = _loadJson('player_age_restricted.json');
+      final html = '<script>var ytInitialPlayerResponse = '
+          '${jsonEncode(agePayload)};</script>';
+      final age = parseWatchPageMetadata(html);
+      expect(age.isAgeRestricted, isTrue);
+      expect(age.isFamilySafe, isFalse);
+    });
+
+    test('lockup explicit age flag is preserved', () {
+      final item = parseShortsLockup({
+        'isAgeRestricted': true,
+        'onTap': {
+          'innertubeCommand': {
+            'reelWatchEndpoint': {'videoId': 'ageLock1'}
+          }
+        },
+        'overlayMetadata': {
+          'primaryText': {'content': 'Age'},
+        },
+      });
+      expect(item, isNotNull);
+      expect(item!.isAgeRestricted, isTrue);
+    });
+  });
+
 }
 

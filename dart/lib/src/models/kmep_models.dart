@@ -390,6 +390,10 @@ class VideoSearchResult {
   /// Concurrent viewers for a live broadcast, when YouTube exposes it.
   final int liveViewerCount;
 
+  /// Age/mature restriction hint from response data (isFamilySafe=false
+  /// or age playability error). Such Shorts are skipped in sequences.
+  final bool isAgeRestricted;
+
   const VideoSearchResult({
     required this.videoId,
     required this.title,
@@ -403,6 +407,7 @@ class VideoSearchResult {
     this.isLive = false,
     this.isStreamRecording = false,
     this.liveViewerCount = 0,
+    this.isAgeRestricted = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -418,6 +423,7 @@ class VideoSearchResult {
         'isLive': isLive,
         'isStreamRecording': isStreamRecording,
         'liveViewerCount': liveViewerCount,
+        'isAgeRestricted': isAgeRestricted,
       };
 }
 

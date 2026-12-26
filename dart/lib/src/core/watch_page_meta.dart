@@ -17,6 +17,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../parsers/player_parser.dart';
 import 'avatar_url.dart';
 
 /// Метаданные watch-страницы, нужные для cipher-резолва и сессионных
@@ -39,13 +40,17 @@ class WatchPageMeta {
   /// возрастное/взрослое ограничение, такие Shorts пропускаются.
   final bool? isFamilySafe;
 
+  /// Возрастное ограничение по playabilityStatus или isFamilySafe=false.
+  final bool isAgeRestricted;
+
   const WatchPageMeta(
       {this.signatureTimestamp,
       this.playerJsUrl,
       this.visitorData,
       this.channelAvatar,
       this.isShortsEligible,
-      this.isFamilySafe});
+      this.isFamilySafe,
+      this.isAgeRestricted = false});
 }
 
 /// Абстракция над получением WatchPageMeta — оркестратор зависит только
@@ -73,9 +78,13 @@ WatchPageMeta parseWatchPageMetadata(String html) {
         familySafe = mf['isFamilySafe'] as bool;
       }
     }
+    final ageRestricted =
+        PlayerParser.isAgeRestrictedResponse(decoded.cast<String, dynamic>()) ||
+            familySafe == false;
     return WatchPageMeta(
       isShortsEligible: shorts,
       isFamilySafe: familySafe,
+      isAgeRestricted: ageRestricted,
     );
   } catch (_) {
     return const WatchPageMeta();
@@ -174,6 +183,7 @@ class HttpWatchPageMetaProvider implements WatchPageMetaProvider {
           channelAvatar: avatar.isEmpty ? null : avatar,
           isShortsEligible: parsed.isShortsEligible,
           isFamilySafe: parsed.isFamilySafe,
+          isAgeRestricted: parsed.isAgeRestricted,
         );
       } finally {
         client.close();
