@@ -146,5 +146,37 @@ void main() {
     });
   });
 
+  group('empty Shorts pages', () {
+    test('shortsFeed returns empty page instead of throwing', () async {
+      final mock = MockClient((req) async => http.Response(
+            jsonEncode({'contents': {}}),
+            200,
+            headers: {'content-type': 'application/json'},
+          ));
+      final client = SearchClient(hl: 'en', gl: 'US', httpClient: mock);
+      final page = await client.shortsFeed(query: 'news');
+      expect(page.items, isEmpty);
+      expect(page.continuation, isNull);
+    });
+
+    test('shortsFeed keeps continuation on an empty page', () async {
+      final mock = MockClient((req) async => http.Response(
+            jsonEncode({
+              'continuationItemRenderer': {
+                'continuationEndpoint': {
+                  'continuationCommand': {'token': 'NEXT'}
+                }
+              }
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          ));
+      final client = SearchClient(httpClient: mock);
+      final page = await client.shortsFeed(query: 'news');
+      expect(page.items, isEmpty);
+      expect(page.continuation, 'NEXT');
+    });
+  });
+
 }
 

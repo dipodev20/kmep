@@ -39,7 +39,7 @@ Vidora, `main` and release tags are not touched in this stage.
 - [x] Заменить фильтр Shorts на живой `EgIQCQ==`.
 - [x] Разбирать `shortsLockupViewModel` в поиске и в Shorts-ленте
   (`isShort=true`, превью, continuation).
-- [ ] Пустые страницы Shorts возвращать как пустой список без ошибки.
+- [x] Пустые страницы Shorts возвращать как пустой список без ошибки.
 - [ ] Чинить просмотры/дату из `overlayMetadata.secondaryRow.metadataParts`
   (и старый `secondaryText` как fallback).
 - [ ] Добавить `shortsSequence` поверх `/reel/reel_watch_sequence`:

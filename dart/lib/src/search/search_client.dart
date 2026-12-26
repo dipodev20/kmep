@@ -117,10 +117,8 @@ class SearchClient {
     }
 
     walk(resp);
-    if (items.isEmpty && continuation == null) {
-      throw const KMEPException(
-          KMEPErrorCode.parseError, 'shorts feed is empty');
-    }
+    // Валидная страница может не содержать Shorts (регион/язык/запрос) —
+    // это пустая страница, а не ошибка парсинга.
     return ShortsFeedPage(items: items, continuation: nextToken);
   }
 
