@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 import '../clients/client_configs.dart';
@@ -42,9 +44,32 @@ class LiveChatClient {
         );
 
   /// Initial chat continuation + live status/viewer count for [videoId].
+  /// Fetches the popout page to pick the unfiltered "Live chat" continuation
+  /// (all messages), falling back to `/next`'s default continuation.
   Future<LiveChatStart> start(String videoId) async {
     final resp = await _client.fetchNext(videoId, hl: _hl, gl: _gl);
-    return parseLiveChatStart(resp);
+    final start = parseLiveChatStart(resp);
+    if (!start.isLive) return start;
+    String? allChat;
+    try {
+      final uri = Uri.https('www.youtube.com', '/live_chat', {
+        'is_popout': '1',
+        'v': videoId,
+        'hl': _hl,
+        'gl': _gl,
+      });
+      final html = await _client.fetchText(uri);
+      allChat = parseAllChatContinuation(html);
+    } catch (_) {}
+    if (allChat == null || allChat.isEmpty) return start;
+    return LiveChatStart(
+      continuation: allChat,
+      viewerCount: start.viewerCount,
+      isLive: start.isLive,
+      statusKnown: start.statusKnown,
+      title: start.title,
+      channelName: start.channelName,
+    );
   }
 
   /// Lightweight status refresh (viewer count / whether still live) without
@@ -153,6 +178,7 @@ LiveChatPage parseLiveChatPage(Map<String, dynamic> response) {
   final messages = <LiveChatMessage>[];
   final seenIds = <String>{};
   String? nextContinuation;
+  int? timeoutMs;
   bool ended = false;
 
   Map? lcc;
@@ -188,6 +214,7 @@ LiveChatPage parseLiveChatPage(Map<String, dynamic> response) {
       final tok = _continuationFromMap(c);
       if (tok != null && tok.isNotEmpty) {
         nextContinuation = tok;
+        timeoutMs = _timeoutFromMap(c);
         break;
       }
     }
@@ -213,7 +240,106 @@ LiveChatPage parseLiveChatPage(Map<String, dynamic> response) {
     messages: messages,
     continuation: nextContinuation,
     ended: ended,
+    pollInterval: timeoutMs != null && timeoutMs > 0
+        ? Duration(milliseconds: timeoutMs.clamp(1000, 60000))
+        : null,
   );
+}
+
+/// Extracts the unfiltered "Live chat" (all messages) continuation from the
+/// live_chat popout HTML (`ytInitialData`).
+String? parseAllChatContinuation(String html) {
+  final m = RegExp(
+    r'(?:var\s+ytInitialData\s*=|window\["ytInitialData"\]\s*=)\s*(\{.*?\});',
+    dotAll: true,
+  ).firstMatch(html);
+  if (m == null) return null;
+  try {
+    final data = jsonDecode(m.group(1)!) as Map<String, dynamic>;
+    Map? liveChat;
+    void findLiveChat(dynamic node) {
+      if (liveChat != null) return;
+      if (node is Map) {
+        final lc = node['liveChatRenderer'];
+        if (lc is Map &&
+            lc['header']?['liveChatHeaderRenderer']?['viewSelector'] != null) {
+          liveChat = lc;
+          return;
+        }
+        for (final v in node.values) {
+          findLiveChat(v);
+          if (liveChat != null) return;
+        }
+      } else if (node is List) {
+        for (final v in node) {
+          findLiveChat(v);
+          if (liveChat != null) return;
+        }
+      }
+    }
+
+    findLiveChat(data);
+    final lc = liveChat;
+    if (lc == null) return null;
+    final subs = _findSubMenuItems(lc);
+    if (subs == null || subs.isEmpty) return null;
+    Map? target;
+    for (final s in subs) {
+      if (s is Map && s['selected'] != true) {
+        target = s;
+        break;
+      }
+    }
+    if (target == null && subs.last is Map) target = subs.last as Map;
+    final cont = target?['continuation'];
+    if (cont is Map) {
+      final reload = cont['reloadContinuationData'];
+      if (reload is Map) {
+        final t = reload['continuation'];
+        if (t is String && t.isNotEmpty) return t;
+      }
+      final cmd = cont['continuationCommand'];
+      if (cmd is Map) {
+        final t = cmd['token'];
+        if (t is String && t.isNotEmpty) return t;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+List? _findSubMenuItems(dynamic node) {
+  if (node is Map) {
+    final v = node['subMenuItems'];
+    if (v is List) return v;
+    for (final x in node.values) {
+      final r = _findSubMenuItems(x);
+      if (r != null) return r;
+    }
+  } else if (node is List) {
+    for (final x in node) {
+      final r = _findSubMenuItems(x);
+      if (r != null) return r;
+    }
+  }
+  return null;
+}
+
+int? _timeoutFromMap(dynamic c) {
+  if (c is! Map) return null;
+  for (final key in const [
+    'invalidationContinuationData',
+    'timedContinuationData',
+    'reloadContinuationData',
+  ]) {
+    final data = c[key];
+    if (data is Map) {
+      final t = data['timeoutMs'];
+      if (t is num) return t.toInt();
+      if (t is String) return int.tryParse(t);
+    }
+  }
+  return null;
 }
 
 LiveChatMessage? _messageFromItem(Map item) {

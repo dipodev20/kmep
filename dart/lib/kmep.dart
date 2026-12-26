@@ -64,7 +64,11 @@ export 'src/search/search_client.dart'
         kLiveSearchParams,
         parseRelatedVideos;
 export 'src/live/live_chat_client.dart'
-    show LiveChatClient, parseLiveChatStart, parseLiveChatPage;
+    show
+        LiveChatClient,
+        parseLiveChatStart,
+        parseLiveChatPage,
+        parseAllChatContinuation;
 
 // ---- Channels / playlists -------------------------------------------------
 export 'src/channel/channel_client.dart'

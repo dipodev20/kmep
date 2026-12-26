@@ -480,11 +480,13 @@ class LiveChatPage {
   final List<LiveChatMessage> messages;
   final String? continuation;
   final bool ended;
+  final Duration? pollInterval;
 
   const LiveChatPage({
     required this.messages,
     this.continuation,
     this.ended = false,
+    this.pollInterval,
   });
 }
 

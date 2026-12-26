@@ -295,4 +295,81 @@ void main() {
     expect(start.isLive, isFalse);
     expect(start.statusKnown, isTrue);
   });
+
+  test('poll parses YouTube timeoutMs into pollInterval', () {
+    final page = parseLiveChatPage({
+      'continuationContents': {
+        'liveChatContinuation': {
+          'continuations': [
+            {
+              'invalidationContinuationData': {
+                'continuation': 'NEXT',
+                'timeoutMs': 5000,
+              },
+            },
+          ],
+          'actions': [],
+        },
+      },
+    });
+    expect(page.pollInterval, const Duration(seconds: 5));
+    expect(page.continuation, 'NEXT');
+  });
+
+  test('popout HTML parser picks Live chat (all messages) token', () {
+    final html = '<script>window["ytInitialData"] = '
+        '{"contents":{"liveChatRenderer":{"header":{"liveChatHeaderRenderer":'
+        '{"viewSelector":{"sortFilterSubMenuRenderer":{"subMenuItems":['
+        '{"title":"Top chat","selected":true,"continuation":{"reloadContinuationData":{"continuation":"TOP_TOK"}}},'
+        '{"title":"Live chat","selected":false,"continuation":{"reloadContinuationData":{"continuation":"ALL_TOK"}}}'
+        ']}}}}}}};</script>';
+    expect(parseAllChatContinuation(html), 'ALL_TOK');
+  });
+
+  test('LiveChatClient.start prefers all-messages popout continuation',
+      () async {
+    final mock = MockClient((req) async {
+      if (req.method == 'GET' && req.url.path.endsWith('/live_chat')) {
+        return http.Response(
+          '<script>window["ytInitialData"] = '
+          '{"contents":{"liveChatRenderer":{"header":{"liveChatHeaderRenderer":'
+          '{"viewSelector":{"sortFilterSubMenuRenderer":{"subMenuItems":['
+          '{"title":"Top chat","selected":true,"continuation":{"reloadContinuationData":{"continuation":"TOP_TOK"}}},'
+          '{"title":"Live chat","selected":false,"continuation":{"reloadContinuationData":{"continuation":"ALL_TOK"}}}'
+          ']}}}}}}};</script>',
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'videoPrimaryInfoRenderer': {
+            'title': {
+              'runs': [
+                {'text': 'Live'}
+              ]
+            },
+            'viewCount': {
+              'videoViewCountRenderer': {
+                'isLive': true,
+                'originalViewCount': '777',
+              },
+            },
+          },
+          'liveChatRenderer': {
+            'continuations': [
+              {
+                'reloadContinuationData': {'continuation': 'TOP_TOK'},
+              },
+            ],
+          },
+        }),
+        200,
+      );
+    });
+    final client = LiveChatClient(hl: 'en', gl: 'US', httpClient: mock);
+    final start = await client.start('live1');
+    expect(start.isLive, isTrue);
+    expect(start.continuation, 'ALL_TOK');
+    expect(start.viewerCount, 777);
+  });
 }

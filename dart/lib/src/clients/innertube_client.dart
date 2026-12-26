@@ -119,6 +119,41 @@ class InnerTubeClient {
     return _post(config.searchEndpoint(), body, 'search');
   }
 
+  /// Fetches a plain page (e.g. the live_chat popout HTML that carries the
+  /// "Live chat" / unfiltered continuation token).
+  Future<String> fetchText(Uri uri) async {
+    try {
+      final resp = await _http.get(
+        uri,
+        headers: {'User-Agent': config.userAgent},
+      ).timeout(timeout);
+      if (resp.statusCode == 429) {
+        throw KMEPException(KMEPErrorCode.rateLimited, 'Rate limited on GET',
+            clientId: config.id);
+      }
+      if (resp.statusCode == 403) {
+        throw KMEPException(KMEPErrorCode.http403, 'HTTP 403 on GET',
+            clientId: config.id);
+      }
+      if (resp.statusCode != 200) {
+        throw KMEPException(
+          KMEPErrorCode.networkError,
+          'HTTP ${resp.statusCode} on GET',
+          clientId: config.id,
+        );
+      }
+      return resp.body;
+    } on KMEPException {
+      rethrow;
+    } on TimeoutException catch (e) {
+      throw KMEPException(KMEPErrorCode.timeout, 'Request timed out on GET',
+          clientId: config.id, cause: e);
+    } catch (e) {
+      throw KMEPException(KMEPErrorCode.networkError, 'GET failed: $e',
+          clientId: config.id, cause: e);
+    }
+  }
+
   Future<Map<String, dynamic>> _post(
     Uri uri,
     Map<String, dynamic> body,
