@@ -131,25 +131,51 @@ class SearchClient {
     return ShortsFeedPage(items: items, continuation: nextToken);
   }
 
-  /// One page of the shorts swipe sequence: seed by [videoId], then pass
-  /// [continuation]. Pass the same [seenVideoIds] set across pages to
+  /// One batch of the shorts swipe sequence: seed by [videoId], then pass
+  /// [continuation]. Pass the same [seenVideoIds] set across calls to
   /// filter duplicates returned by YouTube.
+  ///
+  /// YouTube returns variable batches (1 item or 8–10). To load without
+  /// pauses/empty pages, this method automatically requests the next
+  /// continuation when a page yields only duplicates/age-skipped/empty
+  /// items, and keeps requesting until at least [minItems] fresh items are
+  /// collected or continuation ends. [maxRequests] bounds the work per
+  /// call; if reached, the returned continuation can be used for the next
+  /// call.
   Future<ShortsSequencePage> shortsSequence({
     String? videoId,
     String? continuation,
     Set<String>? seenVideoIds,
+    int minItems = 1,
+    int maxRequests = 4,
   }) async {
     if ((videoId == null || videoId.isEmpty) &&
         (continuation == null || continuation.isEmpty)) {
       throw ArgumentError('shortsSequence needs videoId or continuation');
     }
-    final resp = await _client.fetchReelWatchSequence(
-      videoId: videoId,
-      continuation: continuation,
-      hl: _hl,
-      gl: _gl,
-    );
-    return parseShortsSequence(resp, seenVideoIds: seenVideoIds);
+    if (minItems < 1) {
+      throw ArgumentError.value(minItems, 'minItems', 'must be >= 1');
+    }
+    if (maxRequests < 1) {
+      throw ArgumentError.value(maxRequests, 'maxRequests', 'must be >= 1');
+    }
+    final seen = seenVideoIds ?? <String>{};
+    final items = <VideoSearchResult>[];
+    final seed = videoId;
+    var next = continuation;
+    for (var request = 0; request < maxRequests; request++) {
+      final resp = await _client.fetchReelWatchSequence(
+        videoId: request == 0 ? seed : null,
+        continuation: next,
+        hl: _hl,
+        gl: _gl,
+      );
+      final page = parseShortsSequence(resp, seenVideoIds: seen);
+      items.addAll(page.items);
+      next = page.continuation;
+      if (items.length >= minItems || next == null) break;
+    }
+    return ShortsSequencePage(items: items, continuation: next);
   }
 
   void close() => _client.close();

@@ -212,14 +212,20 @@ class Kmep {
     );
   }
 
-  /// One page of the Shorts swipe sequence. Seed with [videoId], then
-  /// pass [continuation]. Pass the same [seenVideoIds] set across pages
-  /// to filter duplicates (when provided the page bypasses the result
+  /// One batch of the Shorts swipe sequence. Seed with [videoId], then
+  /// pass [continuation]. Pass the same [seenVideoIds] set across calls
+  /// to filter duplicates (when provided the batch bypasses the result
   /// cache so the dedupe state stays authoritative).
+  ///
+  /// Variable YouTube batches (1 or 8–10 items) are smoothed: duplicate-only
+  /// pages are skipped automatically, and up to [maxRequests] requests are
+  /// made until [minItems] fresh items are collected or continuation ends.
   Future<ShortsSequencePage> shortsSequence({
     String? videoId,
     String? continuation,
     Set<String>? seenVideoIds,
+    int minItems = 1,
+    int maxRequests = 4,
   }) {
     final cfg = _config;
     Future<ShortsSequencePage> load() {
@@ -229,13 +235,15 @@ class Kmep {
             videoId: videoId,
             continuation: continuation,
             seenVideoIds: seenVideoIds,
+            minItems: minItems,
+            maxRequests: maxRequests,
           )
           .whenComplete(client.close);
     }
 
     if (seenVideoIds != null) return load();
     return _cached(
-      'shorts_seq:$hl:$gl:${videoId ?? ''}:${continuation ?? ''}',
+      'shorts_seq:$hl:$gl:${videoId ?? ''}:${continuation ?? ''}:$minItems:$maxRequests',
       load,
       ttl: Duration(minutes: cfg.searchCacheTtlMinutes),
       enabled: cfg.featureEnabled('cache_search'),

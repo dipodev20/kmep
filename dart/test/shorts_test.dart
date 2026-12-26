@@ -548,5 +548,154 @@ void main() {
     });
   });
 
+  group('sequence variable batches (1 or 8–10) load smoothly', () {
+    test('merges seed 1 + duplicate-only page + 8-item batch without gaps',
+        () async {
+      final bodies = <Map<String, dynamic>>[];
+      var call = 0;
+      final responses = [
+        _seqResponse(['a1'], 'c1'),
+        _seqResponse(['a1'], 'c2'), // duplicate-only page
+        _seqResponse(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8'], 'c3'),
+      ];
+      final mock = MockClient((req) async {
+        bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return http.Response(
+          jsonEncode(responses[call++]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      final seen = <String>{};
+      final batch = await client.shortsSequence(
+        videoId: 'seed',
+        seenVideoIds: seen,
+        minItems: 8,
+        maxRequests: 4,
+      );
+      final ids = batch.items.map((e) => e.videoId).toList();
+      expect(ids, ['a1', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8']);
+      expect(ids.toSet(), hasLength(ids.length));
+      expect(batch.continuation, 'c3');
+      expect(call, 3);
+      expect(bodies[0]['videoId'], 'seed');
+      expect(bodies[1]['continuation'], 'c1');
+      expect(bodies[2]['continuation'], 'c2');
+    });
+
+    test('multiple 1-item pages are fetched in one call until minItems',
+        () async {
+      var call = 0;
+      final responses = [
+        _seqResponse(['one'], 'c1'),
+        _seqResponse(['two'], 'c2'),
+        _seqResponse(['three'], 'c3'),
+      ];
+      final mock = MockClient((req) async => http.Response(
+            jsonEncode(responses[call++]),
+            200,
+            headers: {'content-type': 'application/json'},
+          ));
+      final client = SearchClient(httpClient: mock);
+      final batch = await client.shortsSequence(
+          videoId: 'seed', minItems: 3, maxRequests: 4);
+      expect(batch.items.map((e) => e.videoId).toList(),
+          ['one', 'two', 'three']);
+      expect(batch.continuation, 'c3');
+      expect(call, 3);
+    });
+
+    test('default call skips duplicate-only page instead of returning pause',
+        () async {
+      var call = 0;
+      final responses = [
+        _seqResponse(['a1'], 'c1'),
+        _seqResponse(['a1'], 'c2'),
+        _seqResponse(['b1'], 'c3'),
+      ];
+      final mock = MockClient((req) async => http.Response(
+            jsonEncode(responses[call++]),
+            200,
+            headers: {'content-type': 'application/json'},
+          ));
+      final client = SearchClient(httpClient: mock);
+      final seen = <String>{};
+      final first = await client.shortsSequence(
+          videoId: 'seed', seenVideoIds: seen, minItems: 1);
+      expect(first.items.single.videoId, 'a1');
+      expect(first.continuation, 'c1');
+
+      final second = await client.shortsSequence(
+          continuation: first.continuation,
+          seenVideoIds: seen,
+          minItems: 1);
+      expect(second.items.single.videoId, 'b1');
+      expect(second.continuation, 'c3');
+      expect(call, 3);
+    });
+
+    test('maxRequests bounds duplicate storm without losing continuation',
+        () async {
+      var call = 0;
+      final mock = MockClient((req) async => http.Response(
+            jsonEncode(_seqResponse(['same'], 'c${call++}')),
+            200,
+            headers: {'content-type': 'application/json'},
+          ));
+      final client = SearchClient(httpClient: mock);
+      final seen = <String>{};
+      final first = await client.shortsSequence(
+          videoId: 'seed', seenVideoIds: seen, minItems: 3, maxRequests: 2);
+      expect(first.items.single.videoId, 'same');
+      expect(first.continuation, 'c1');
+      expect(call, 2);
+      final second = await client.shortsSequence(
+          continuation: first.continuation,
+          seenVideoIds: seen,
+          minItems: 1,
+          maxRequests: 1);
+      expect(second.items, isEmpty); // duplicate and bounded to 1 request
+      expect(second.continuation, 'c2');
+    });
+
+    test('validates minItems/maxRequests', () async {
+      final client = SearchClient(httpClient: MockClient((_) async {
+        throw StateError('no request expected');
+      }));
+      expect(
+          () => client.shortsSequence(videoId: 'seed', minItems: 0),
+          throwsArgumentError);
+      expect(
+          () => client.shortsSequence(videoId: 'seed', maxRequests: 0),
+          throwsArgumentError);
+    });
+  });
+
 }
 
+Map<String, dynamic> _seqResponse(List<String> ids, String? continuation) => {
+      'entries': [
+        for (final id in ids)
+          {
+            'command': {
+              'reelWatchEndpoint': {
+                'videoId': id,
+                'thumbnail': {
+                  'thumbnails': [
+                    {
+                      'url': 'https://i.ytimg.com/vi/$id/frame0.jpg',
+                      'width': 1080,
+                      'height': 1920,
+                    }
+                  ]
+                },
+              }
+            }
+          }
+      ],
+      if (continuation != null)
+        'continuationEndpoint': {
+          'continuationCommand': {'token': continuation}
+        },
+    };
