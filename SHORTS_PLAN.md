@@ -104,3 +104,71 @@ YVNSdsZ2xKU ранее было `isShortsEligible=true`, `isFamilySafe=true`;
 - `shortsSequence` без переданного `seenVideoIds` не помнит дубли между
   отдельными вызовами (кэшируется по continuation); сквозная
   дедупликация требует общего Set, что и задокументировано в API.
+
+## Дополнение после ревью (2026-12-26)
+
+- `isShortsEligible` теперь tri-state: `true` / `false` / `null` (неизвестно).
+  При bot-check или отсутствии `microformat` возвращается `null`, а не
+  `false`: `PlayerParser.isShortsEligibleResponse`, `VideoInfo.isShort`
+  (nullable), `WatchPageMeta.isShortsEligible`, `StreamBundle.isShortsEligible`.
+  Добавлена фикстура `watch_bot_check.html` и тесты на bot-check, отсутствие
+  данных и metadata бандла.
+- Конец continuation: `shortsFeed` и `shortsSequence` возвращают пустую
+  страницу с `continuation=null` без исключения. Rate-limit (HTTP 429)
+  приходит как `KMEPException(KMEPErrorCode.rateLimited)` с понятным
+  текстом `YouTube rate-limited <op> (HTTP 429)` и `clientId=WEB`;
+  есть тесты для `search` и `reel_watch_sequence`.
+- Переменные пачки sequence (`1` или `8–10`): `shortsSequence` принимает
+  `minItems` (по умолчанию 1) и `maxRequests` (по умолчанию 4).
+  Дубликаты/пустые/age-страницы пропускаются автоматически в одном вызове;
+  `Kmep.shortsSequence` пробрасывает параметры. Живой прогон с `minItems=8`:
+  RU батчи 9 и 13, US 10 и 8, все уникальные, 3–4 с на батч.
+- Релиз и тег не делались; `main`, Vidora и Metior не изменялись.
+
+### Что нужно Vidora для подключения Shorts (вне KMEP)
+
+1. Обновить зависимость `kmep` на ветку/коммит `feature/shorts` после
+   ревью (тега пока нет); не оставаться на `v0.5.3`.
+2. В `KmepExtractorService`/`ExtractorRouter` добавить `shortsSequence`
+   (прокинуть `videoId`, `continuation`, `minItems`, `maxRequests` и общий
+   `seenVideoIds`) и `shortsFeed`; в UI-контроллере держать `Set<String>`
+   просмотренных ID и один общий `seenVideoIds` для всех батчей.
+   Для `shortsSequence` с переданным `seenVideoIds` кэш обходится — это
+   нужно для сквозной дедупликации; continuation хранить в контроллере.
+3. Обрабатывать пачки без «пауз»: первый seed-батч может быть из 1 ролика,
+   следующие — 8–10; вызывать `minItems: 8`/`maxRequests` для предзагрузки
+   и автоматически продолжать при пустом батче. Ошибки
+   `KMEPErrorCode.rateLimited` показывать с retry/backoff, `AGE` — пропускать
+   ролик и идти к следующему; пустой батч с `continuation=null` — конец ленты.
+4. Использовать данные, а не длительность: убрать `VideoModel.looksLikeShort`
+   (`<=60с`/`#short`) и фильтрацию шортсов по длительности в
+   `search_service`/`home_feed_controller`. В Shorts-разделе брать
+   `VideoSearchResult.isShort` из Shorts-эндпоинтов; обычный поиск теперь
+   тоже может возвращать `shortsLockupViewModel` (`isShort=true`) — решить,
+   фильтровать их или показывать. `VideoInfo.isShort` и
+   `StreamBundle.isShortsEligible` — tri-state: `null` означает «неизвестно»
+   (bot-check/нет microformat), нельзя трактовать как «не шортс»; при
+   необходимости уточнять по `videoId` из `/shorts/` или watch-странице.
+5. Плеер: `getPlayableStreams` для шорта обычно даёт adaptive-пару
+   videoOnly + audioOnly (muxed нет) — использовать merge/два источника,
+   ограничить качество 720/1080p для быстрого старта, при 403/AGE
+   переизвлекать или пропускать. Совместить один аудиопоток с нативным
+   `PlaybackControl`/мини-плеером, при уходе с вкладки ставить паузу и
+   освобождать звук; предзагружать следующий батч/ролик.
+6. Добавить настройку `shorts_enabled` (скрытие/остановка раздела),
+   показ вкладки в `MainShell`/`VidoraBottomNav`, обновить тесты маппинга
+   под nullable `isShort`, новые ошибки и формат фикстур.
+7. Проверить на устройстве: свайпы, смену вкладок/сворачивание, один звук,
+   retry после rate-limit/403, пропуск AGE и выключение раздела.
+
+### Не проверено на живых данных (после дополнения)
+
+- Живой 429/rate-limit не воспроизводился: проверено тестами с mock HTTP.
+- Живой конец continuation не достигнут (на всех страницах continuation
+  ещё был): проверено тестами/fixture.
+- `isShortsEligible` через KMEP на живом потоке всё ещё `null` на
+  bot-check watch-страницах; позитивный `true` подтверждён живой
+  watch-фикстурой, а не свежим запросом в этом прогоне.
+- Живой age-restricted Short не найден; skip проверен фикстурой.
+- Нагрузка/rate-limit при очень частых свайпах и исчерпание памяти
+  декодеров не тестировались (нужен on-device прогон Vidora).
