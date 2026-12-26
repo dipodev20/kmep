@@ -51,13 +51,7 @@ class LiveChatClient {
   /// changing the chat continuation already being polled.
   Future<LiveChatStart> status(String videoId) async {
     final resp = await _client.fetchNext(videoId, hl: _hl, gl: _gl);
-    final start = parseLiveChatStart(resp);
-    return LiveChatStart(
-      viewerCount: start.viewerCount,
-      isLive: start.isLive,
-      title: start.title,
-      channelName: start.channelName,
-    );
+    return parseLiveChatStart(resp);
   }
 
   /// Polls chat with [continuation] from [start] or a previous page.
@@ -73,7 +67,9 @@ class LiveChatClient {
 LiveChatStart parseLiveChatStart(Map<String, dynamic> response) {
   String? continuation;
   int? viewerCount;
-  bool isLive = false;
+  bool liveFlag = false;
+  bool sawPrimary = false;
+  bool sawViewCount = false;
   String title = '';
   String channelName = '';
 
@@ -93,12 +89,14 @@ LiveChatStart parseLiveChatStart(Map<String, dynamic> response) {
         }
       }
       final primary = node['videoPrimaryInfoRenderer'];
-      if (primary is Map && title.isEmpty) {
+      if (primary is Map && !sawPrimary) {
+        sawPrimary = true;
         title = _fullRunsText(primary['title']) ?? '';
         final vc = primary['viewCount'];
         if (vc is Map && vc['videoViewCountRenderer'] is Map) {
+          sawViewCount = true;
           final v = vc['videoViewCountRenderer'] as Map;
-          isLive = v['isLive'] == true;
+          liveFlag = v['isLive'] == true;
           final original = v['originalViewCount'];
           if (original is num) {
             viewerCount = original.toInt();
@@ -135,10 +133,16 @@ LiveChatStart parseLiveChatStart(Map<String, dynamic> response) {
   }
 
   walk(response);
+  // Ended broadcasts can still expose a chat replay renderer. The reliable
+  // live flag is `videoViewCountRenderer.isLive`; only fall back to the
+  // chat continuation when YouTube omitted the view-count renderer.
+  final isLive = liveFlag || (!sawViewCount && continuation != null);
+  final statusKnown = sawPrimary || sawViewCount || continuation != null;
   return LiveChatStart(
     continuation: continuation,
     viewerCount: viewerCount,
-    isLive: continuation != null || isLive,
+    isLive: isLive,
+    statusKnown: statusKnown,
     title: title,
     channelName: channelName,
   );
@@ -215,55 +219,111 @@ LiveChatPage parseLiveChatPage(Map<String, dynamic> response) {
 LiveChatMessage? _messageFromItem(Map item) {
   final text = item['liveChatTextMessageRenderer'];
   if (text is Map) {
-    final id = text['id']?.toString() ?? '';
-    final message = _fullRunsText(text['message']) ?? '';
-    final author = _fullRunsText(text['authorName']) ?? '';
-    final ts = int.tryParse(text['timestampUsec']?.toString() ?? '') ?? 0;
+    final runs = _parseRuns(text['message']);
     return LiveChatMessage(
-      id: id,
-      authorName: author,
+      id: text['id']?.toString() ?? '',
+      authorName: _fullRunsText(text['authorName']) ?? '',
       authorPhoto: _authorPhoto(text),
-      text: message,
+      text: runs.map((r) => r.text).join(),
+      runs: runs,
       authorChannelId: text['authorExternalChannelId']?.toString() ?? '',
-      timestampUsec: ts,
+      timestampUsec: int.tryParse(text['timestampUsec']?.toString() ?? '') ?? 0,
     );
   }
   final paid = item['liveChatPaidMessageRenderer'];
   if (paid is Map) {
-    final id = paid['id']?.toString() ?? '';
-    final message = _fullRunsText(paid['message']) ?? '';
+    final runs = _parseRuns(paid['message']);
     final amount = _fullRunsText(paid['purchaseAmountText']) ?? '';
-    final author = _fullRunsText(paid['authorName']) ?? '';
-    final ts = int.tryParse(paid['timestampUsec']?.toString() ?? '') ?? 0;
+    var message = runs.map((r) => r.text).join();
+    if (amount.isNotEmpty) {
+      message = message.isNotEmpty ? '$message · $amount' : amount;
+    }
     return LiveChatMessage(
-      id: id,
-      authorName: author,
+      id: paid['id']?.toString() ?? '',
+      authorName: _fullRunsText(paid['authorName']) ?? '',
       authorPhoto: _authorPhoto(paid),
-      text: amount.isNotEmpty
-          ? (message.isNotEmpty ? '$message · $amount' : amount)
-          : message,
+      text: message,
+      runs: runs,
       authorChannelId: paid['authorExternalChannelId']?.toString() ?? '',
-      timestampUsec: ts,
+      timestampUsec: int.tryParse(paid['timestampUsec']?.toString() ?? '') ?? 0,
     );
   }
   final member = item['liveChatMembershipItemRenderer'];
   if (member is Map) {
-    final id = member['id']?.toString() ?? '';
-    final message = _fullRunsText(member['message']) ??
-        _fullRunsText(member['headerSubtext']) ??
-        '';
-    final author = _fullRunsText(member['authorName']) ?? '';
-    final ts = int.tryParse(member['timestampUsec']?.toString() ?? '') ?? 0;
+    final runs = _parseRuns(member['message'] ?? member['headerSubtext']);
+    final message = runs.map((r) => r.text).join();
     return LiveChatMessage(
-      id: id,
-      authorName: author,
+      id: member['id']?.toString() ?? '',
+      authorName: _fullRunsText(member['authorName']) ?? '',
       authorPhoto: _authorPhoto(member),
       text: message,
+      runs: runs,
       authorChannelId: member['authorExternalChannelId']?.toString() ?? '',
-      timestampUsec: ts,
+      timestampUsec:
+          int.tryParse(member['timestampUsec']?.toString() ?? '') ?? 0,
     );
   }
   return null;
+}
+
+List<LiveChatRun> _parseRuns(dynamic obj) {
+  final out = <LiveChatRun>[];
+  if (obj is! Map) return out;
+  final simple = obj['simpleText'];
+  if (simple is String && simple.isNotEmpty) {
+    out.add(LiveChatRun(text: simple));
+    return out;
+  }
+  final runs = obj['runs'];
+  if (runs is! List) return out;
+  for (final r in runs) {
+    if (r is! Map) continue;
+    final text = r['text'];
+    if (text is String && text.isNotEmpty) {
+      out.add(LiveChatRun(text: text));
+      continue;
+    }
+    final emoji = r['emoji'];
+    if (emoji is Map) {
+      out.add(_emojiRun(emoji));
+    }
+  }
+  return out;
+}
+
+LiveChatRun _emojiRun(Map emoji) {
+  final emojiId = emoji['emojiId']?.toString() ?? '';
+  final shortcuts = emoji['shortcuts'];
+  final shortcut = shortcuts is List && shortcuts.isNotEmpty
+      ? shortcuts.first.toString()
+      : '';
+  final isCustom = emoji['isCustomEmoji'] == true || emojiId.contains('/');
+  if (isCustom) {
+    String url = '';
+    final image = emoji['image'];
+    if (image is Map && image['thumbnails'] is List) {
+      final list = image['thumbnails'] as List;
+      if (list.isNotEmpty && list.last is Map) {
+        url = normalizeHttpUrl(
+          (list.last as Map)['url']?.toString() ?? '',
+        );
+      }
+    }
+    return LiveChatRun(
+      text: url.isEmpty ? shortcut : '',
+      emojiUrl: url.isEmpty ? null : url,
+      isCustomEmoji: true,
+    );
+  }
+  var glyph = emojiId.isNotEmpty ? emojiId : shortcut;
+  if (glyph.isNotEmpty &&
+      glyph.runes.length == 1 &&
+      glyph.runes.first < 0x1F000) {
+    // Text-presentation BMP emoji (e.g. U+2764 heart) need VS16 to render
+    // as a color emoji on Android/iOS.
+    glyph = '$glyph\uFE0F';
+  }
+  return LiveChatRun(text: glyph);
 }
 
 String _authorPhoto(Map r) {

@@ -47,6 +47,7 @@ export 'src/models/kmep_models.dart'
         PlaylistVideosPage,
         CommentInfo,
         CommentsPage,
+        LiveChatRun,
         LiveChatMessage,
         LiveChatStart,
         LiveChatPage,

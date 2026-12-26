@@ -140,6 +140,7 @@ void main() {
     expect(m.id, 'm1');
     expect(m.authorName, '@alice');
     expect(m.text, 'hi 🇺🇸');
+    expect(m.runs.map((r) => r.text).join(), 'hi 🇺🇸');
     expect(m.authorPhoto, 'https://yt3.ggpht.com/a=s32');
     expect(m.timestampUsec, 1798232199849826);
     expect(page.continuation, 'NEXT_TOKEN');
@@ -201,5 +202,97 @@ void main() {
     expect((bodies[0]['context']['client'] as Map)['hl'], 'ru');
     expect((bodies[0]['context']['client'] as Map)['gl'], 'RU');
     expect(bodies[1]['continuation'], 'TOK');
+  });
+
+  test('emoji runs preserve Unicode glyph and custom channel image', () {
+    final page = parseLiveChatPage({
+      'continuationContents': {
+        'liveChatContinuation': {
+          'continuations': [
+            {
+              'invalidationContinuationData': {'continuation': 'NEXT'},
+            },
+          ],
+          'actions': [
+            {
+              'addChatItemAction': {
+                'item': {
+                  'liveChatTextMessageRenderer': {
+                    'id': 'emoji1',
+                    'authorName': {'simpleText': '@a'},
+                    'message': {
+                      'runs': [
+                        {'text': 'love '},
+                        {
+                          'emoji': {
+                            'emojiId': '❤',
+                            'shortcuts': [':red_heart:', '<3'],
+                            'image': {
+                              'thumbnails': [
+                                {'url': 'https://x/heart.png'},
+                              ],
+                            },
+                          },
+                        },
+                        {'text': ' '},
+                        {
+                          'emoji': {
+                            'emojiId': 'UCchannel/card-red-penalty',
+                            'shortcuts': [':card-red-penalty:'],
+                            'isCustomEmoji': true,
+                            'image': {
+                              'thumbnails': [
+                                {'url': '//yt3.ggpht.com/card=w24'},
+                                {'url': '//yt3.ggpht.com/card=w48'},
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+    final m = page.messages.single;
+    expect(m.text, contains('❤'));
+    expect(m.text, isNot(contains(':red_heart:')));
+    expect(m.runs, hasLength(4));
+    expect(m.runs[1].text, '❤\uFE0F');
+    expect(m.runs[1].emojiUrl, isNull);
+    expect(m.runs[3].isCustomEmoji, isTrue);
+    expect(m.runs[3].emojiUrl, 'https://yt3.ggpht.com/card=w48');
+  });
+
+  test('ended broadcast with chat replay is not treated as live', () {
+    final start = parseLiveChatStart({
+      'liveChatRenderer': {
+        'continuations': [
+          {
+            'reloadContinuationData': {'continuation': 'REPLAY'},
+          },
+        ],
+      },
+      'videoPrimaryInfoRenderer': {
+        'title': {
+          'runs': [
+            {'text': 'Past'}
+          ]
+        },
+        'viewCount': {
+          'videoViewCountRenderer': {
+            'viewCount': {'simpleText': '218 975 просмотров'},
+            'originalViewCount': '0',
+          },
+        },
+      },
+    });
+    expect(start.continuation, 'REPLAY');
+    expect(start.isLive, isFalse);
+    expect(start.statusKnown, isTrue);
   });
 }

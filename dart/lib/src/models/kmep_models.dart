@@ -405,12 +405,33 @@ class VideoSearchResult {
       };
 }
 
+/// One inline run inside a live chat message: either plain text (including
+/// standard Unicode emoji) or a custom channel emoji image.
+class LiveChatRun {
+  final String text;
+  final String? emojiUrl;
+  final bool isCustomEmoji;
+
+  const LiveChatRun({
+    this.text = '',
+    this.emojiUrl,
+    this.isCustomEmoji = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'text': text,
+        if (emojiUrl != null) 'emojiUrl': emojiUrl,
+        'isCustomEmoji': isCustomEmoji,
+      };
+}
+
 /// One read-only live chat message from `live_chat/get_live_chat`.
 class LiveChatMessage {
   final String id;
   final String authorName;
   final String authorPhoto;
   final String text;
+  final List<LiveChatRun> runs;
   final String authorChannelId;
   final int timestampUsec;
 
@@ -419,6 +440,7 @@ class LiveChatMessage {
     required this.authorName,
     required this.authorPhoto,
     required this.text,
+    this.runs = const [],
     this.authorChannelId = '',
     this.timestampUsec = 0,
   });
@@ -428,6 +450,7 @@ class LiveChatMessage {
         'authorName': authorName,
         'authorPhoto': authorPhoto,
         'text': text,
+        'runs': runs.map((r) => r.toJson()).toList(),
         'authorChannelId': authorChannelId,
         'timestampUsec': timestampUsec,
       };
@@ -439,6 +462,7 @@ class LiveChatStart {
   final String? continuation;
   final int? viewerCount;
   final bool isLive;
+  final bool statusKnown;
   final String title;
   final String channelName;
 
@@ -446,6 +470,7 @@ class LiveChatStart {
     this.continuation,
     this.viewerCount,
     this.isLive = false,
+    this.statusKnown = false,
     this.title = '',
     this.channelName = '',
   });
