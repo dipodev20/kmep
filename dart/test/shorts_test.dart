@@ -178,5 +178,39 @@ void main() {
     });
   });
 
+  group('shortsLockupViewModel views/date', () {
+    test('parses RU live overlay secondRow metadataParts', () {
+      final resp = _loadJson('shorts_search_ru.json');
+      final r = parseSearchResultPage(resp).results.first;
+      expect(r.viewCount, 26000);
+      expect(r.uploadDate, contains('18'));
+      expect(r.viewCount, greaterThan(0));
+    });
+
+    test('parses US live overlay secondRow metadataParts', () {
+      final resp = _loadJson('shorts_search_us.json');
+      final r = parseSearchResultPage(resp).results.first;
+      expect(r.viewCount, 22000000);
+      expect(r.uploadDate.toLowerCase(), contains('1mo'));
+    });
+
+    test('legacy secondaryText still works', () {
+      final item = parseShortsLockup({
+        'onTap': {
+          'innertubeCommand': {
+            'reelWatchEndpoint': {'videoId': 'old1'}
+          }
+        },
+        'overlayMetadata': {
+          'primaryText': {'content': 'Legacy'},
+          'secondaryText': {'content': '1.5K views'},
+        },
+      });
+      expect(item, isNotNull);
+      expect(item!.viewCount, 1500);
+      expect(item.title, 'Legacy');
+    });
+  });
+
 }
 

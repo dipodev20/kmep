@@ -138,10 +138,37 @@ VideoSearchResult? parseShortsLockup(Map<String, dynamic> lockup) {
 
   var title = '';
   var views = '';
+  var date = '';
   try {
     final om = lockup['overlayMetadata'] as Map?;
     title = om?['primaryText']?['content']?.toString() ?? '';
-    views = om?['secondaryText']?['content']?.toString() ?? '';
+    // Живой формат 2026: overlayMetadata.secondaryRow.metadataParts[].text.
+    // Старый secondaryText оставляем как fallback.
+    final parts = <String>[];
+    final legacy = om?['secondaryText']?['content']?.toString();
+    if (legacy != null && legacy.isNotEmpty) parts.add(legacy);
+    final metadataParts = om?['secondRow']?['metadataParts'];
+    if (metadataParts is List) {
+      for (final p in metadataParts) {
+        final text = (p as Map?)?['text']?['content']?.toString() ?? '';
+        if (text.isNotEmpty) parts.add(text);
+      }
+    }
+    for (final part in parts) {
+      for (final segment in part.split(RegExp(r'[·•]'))) {
+        final text = segment.trim();
+        if (text.isEmpty) continue;
+        final lower = text.toLowerCase();
+        final looksLikeViews = lower.contains('view') ||
+            lower.contains('просмотр') ||
+            lower.contains('зрител');
+        if (looksLikeViews && views.isEmpty) {
+          views = text;
+        } else if (!looksLikeViews && date.isEmpty) {
+          date = text;
+        }
+      }
+    }
   } catch (_) {}
 
   var thumb = '';
@@ -160,7 +187,7 @@ VideoSearchResult? parseShortsLockup(Map<String, dynamic> lockup) {
     durationSeconds: 0,
     viewCount: views.isNotEmpty ? viewsFromText(views) : 0,
     thumbnailUrl: normalizeHttpUrl(thumb),
-    uploadDate: '',
+    uploadDate: date,
     isShort: true,
   );
 }
