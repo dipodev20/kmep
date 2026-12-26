@@ -97,7 +97,7 @@ class SearchClient {
       if (node is Map) {
         final lockup = node['shortsLockupViewModel'];
         if (lockup is Map) {
-          final item = _lockupToItem(lockup.cast<String, dynamic>());
+          final item = parseShortsLockup(lockup.cast<String, dynamic>());
           if (item != null && seenIds.add(item.videoId)) items.add(item);
         }
         if (node['continuationItemRenderer'] is Map) {
@@ -129,7 +129,7 @@ class SearchClient {
 
 /// `shortsLockupViewModel` -> [VideoSearchResult]. There's no channel name
 /// on this renderer (it's not sent for shorts-shelf lockups).
-VideoSearchResult? _lockupToItem(Map<String, dynamic> lockup) {
+VideoSearchResult? parseShortsLockup(Map<String, dynamic> lockup) {
   String? videoId;
   try {
     final cmd = lockup['onTap']?['innertubeCommand'] as Map?;
@@ -185,9 +185,16 @@ SearchResultPage parseSearchResultPage(Map<String, dynamic> response) {
       ]) {
         final r = node[key];
         if (r is Map) {
-          final item = _rendererToItem(r.cast<String, dynamic>());
+          final item = _rendererToItem(r.cast<String, dynamic>(),
+              isShort: key == 'reelItemRenderer');
           if (item != null && seenIds.add(item.videoId)) items.add(item);
         }
+      }
+      final shortsLockup = node['shortsLockupViewModel'];
+      if (shortsLockup is Map) {
+        final item =
+            parseShortsLockup(shortsLockup.cast<String, dynamic>());
+        if (item != null && seenIds.add(item.videoId)) items.add(item);
       }
       final continuation = node['continuationItemRenderer'];
       if (continuation is Map) {
@@ -266,7 +273,8 @@ SearchResultPage parseRelatedVideos(Map<String, dynamic> response) {
       ]) {
         final r = node[key];
         if (r is Map) {
-          final item = _rendererToItem(r.cast<String, dynamic>());
+          final item = _rendererToItem(r.cast<String, dynamic>(),
+              isShort: key == 'reelItemRenderer');
           if (item != null && seenIds.add(item.videoId)) items.add(item);
         }
       }
@@ -340,7 +348,8 @@ VideoSearchResult? _lockupToRelatedItem(Map<String, dynamic> lockup) {
   );
 }
 
-VideoSearchResult? _rendererToItem(Map<String, dynamic> r) {
+VideoSearchResult? _rendererToItem(Map<String, dynamic> r,
+    {bool isShort = false}) {
   final id = r['videoId']?.toString();
   if (id == null || id.isEmpty) return null;
 
@@ -369,6 +378,7 @@ VideoSearchResult? _rendererToItem(Map<String, dynamic> r) {
     viewCount: viewCount,
     thumbnailUrl: thumbnailUrlOf(r),
     uploadDate: publishedText,
+    isShort: isShort,
     isLive: isLive,
     isStreamRecording: isStreamRecording,
     liveViewerCount: liveViewerCount,

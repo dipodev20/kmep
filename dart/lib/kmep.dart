@@ -62,6 +62,7 @@ export 'src/search/search_client.dart'
         ShortsFeedPage,
         kShortsSearchParams,
         kLiveSearchParams,
+        parseShortsLockup,
         parseRelatedVideos;
 export 'src/live/live_chat_client.dart'
     show

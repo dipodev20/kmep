@@ -37,7 +37,7 @@ Vidora, `main` and release tags are not touched in this stage.
 ## Этап 2. KMEP: лента и поиск Shorts
 
 - [x] Заменить фильтр Shorts на живой `EgIQCQ==`.
-- [ ] Разбирать `shortsLockupViewModel` в поиске и в Shorts-ленте
+- [x] Разбирать `shortsLockupViewModel` в поиске и в Shorts-ленте
   (`isShort=true`, превью, continuation).
 - [ ] Пустые страницы Shorts возвращать как пустой список без ошибки.
 - [ ] Чинить просмотры/дату из `overlayMetadata.secondaryRow.metadataParts`

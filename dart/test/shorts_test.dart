@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kmep/kmep.dart';
+import 'package:kmep/src/search/search_client.dart';
 import 'package:test/test.dart';
 
 Map<String, dynamic> _loadJson(String name) =>
@@ -98,6 +99,50 @@ void main() {
       expect(next.items, isNotEmpty);
       expect(bodies[1].containsKey('params'), isFalse);
       expect(bodies[1]['continuation'], first.continuation);
+    });
+  });
+
+  group('shortsLockupViewModel parsing', () {
+    test('parseSearchResultPage includes Shorts lockups with isShort', () {
+      final resp = _loadJson('shorts_search_ru.json');
+      final page = parseSearchResultPage(resp);
+      expect(page.results, hasLength(3));
+      expect(page.results.every((r) => r.isShort), isTrue);
+      expect(page.results.first.videoId, isNotEmpty);
+      expect(page.results.first.title, isNotEmpty);
+      expect(page.results.first.thumbnailUrl, startsWith('https://'));
+      expect(page.continuation, isNotNull);
+    });
+
+    test('shortsFeed returns only lockups, ignoring regular videoRenderer', () {
+      final resp = _loadJson('shorts_search_ru.json');
+      final sections = resp['contents']['twoColumnSearchResultsRenderer']
+          ['primaryContents']['sectionListRenderer']['contents'] as List;
+      (sections.first['itemSectionRenderer']['contents'] as List).insert(
+        0,
+        {
+          'videoRenderer': {
+            'videoId': 'regular1',
+            'title': {'simpleText': 'Regular'},
+            'lengthText': {'simpleText': '10:00'},
+          }
+        },
+      );
+      final page = parseSearchResultPage(resp);
+      expect(page.results.where((r) => r.videoId == 'regular1').single.isShort,
+          isFalse);
+      expect(page.results.where((r) => r.isShort), hasLength(3));
+    });
+
+    test('reelItemRenderer is marked as Short by data', () {
+      final page = parseSearchResultPage({
+        'reelItemRenderer': {
+          'videoId': 'reel1',
+          'headline': {'simpleText': 'Reel'},
+        },
+      });
+      expect(page.results.single.videoId, 'reel1');
+      expect(page.results.single.isShort, isTrue);
     });
   });
 
