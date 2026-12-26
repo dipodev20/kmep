@@ -643,6 +643,10 @@ class StreamBundleExtractor {
             'isLive': video.isLive,
             'videoDetails': metaSource.raw['videoDetails'],
             'microformat': metaSource.raw['microformat'],
+            'isShortsEligible': meta?.isShortsEligible ??
+                _microformatBool(metaSource.raw, 'isShortsEligible'),
+            'isFamilySafe': meta?.isFamilySafe ??
+                _microformatBool(metaSource.raw, 'isFamilySafe'),
           },
           'thumbnailUrl': thumbnail.isEmpty ? null : thumbnail,
           'authorAvatarUrl': authorAvatar.isNotEmpty
@@ -2007,4 +2011,10 @@ class _RangeChecker {
       } catch (_) {}
     }
   }
+}
+
+bool? _microformatBool(Map<String, dynamic> raw, String key) {
+  final mf = (raw['microformat'] as Map?)?['playerMicroformatRenderer'];
+  if (mf is Map && mf[key] is bool) return mf[key] as bool;
+  return null;
 }

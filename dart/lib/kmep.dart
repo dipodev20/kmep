@@ -103,7 +103,8 @@ export 'src/core/watch_page_meta.dart'
         WatchPageMetaProvider,
         HttpWatchPageMetaProvider,
         CachedWatchPageMetaProvider,
-        WatchPageMeta;
+        WatchPageMeta,
+        parseWatchPageMetadata;
 export 'src/core/cache_manager.dart' show CacheManager, InMemoryCacheManager;
 export 'src/core/cache_store.dart' show LruTtlCache, ExtractionCache;
 export 'src/core/client_health.dart'

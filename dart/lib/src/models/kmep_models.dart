@@ -190,6 +190,20 @@ class StreamBundle {
     final value = metadata['authorAvatarUrl'];
     return value is String && value.isNotEmpty ? value : null;
   }
+
+  /// `microformat.playerMicroformatRenderer.isShortsEligible` — data flag
+  /// (not a duration heuristic), null when the response didn't include it.
+  bool? get isShortsEligible {
+    final value = metadata['isShortsEligible'];
+    return value is bool ? value : null;
+  }
+
+  /// `microformat.playerMicroformatRenderer.isFamilySafe`; false is used
+  /// as an age/mature-content hint for skipping Shorts.
+  bool? get isFamilySafe {
+    final value = metadata['isFamilySafe'];
+    return value is bool ? value : null;
+  }
 }
 
 class VideoInfo {
@@ -207,6 +221,7 @@ class VideoInfo {
   final String? category;
   final int? likes;
   final bool isLive;
+  final bool isShort;
   final List<KMEPStream> streams;
   final String? hlsManifestUrl;
 
@@ -226,6 +241,7 @@ class VideoInfo {
     this.category,
     this.likes,
     this.isLive = false,
+    this.isShort = false,
     this.hlsManifestUrl,
   });
 }

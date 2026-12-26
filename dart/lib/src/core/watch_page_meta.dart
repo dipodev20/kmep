@@ -30,17 +30,94 @@ class WatchPageMeta {
 
   /// Нормализованный URL аватарки владельца видео из ytInitialData.
   final String? channelAvatar;
+
+  /// `microformat.playerMicroformatRenderer.isShortsEligible` из
+  /// ytInitialPlayerResponse (null, если поля нет).
+  final bool? isShortsEligible;
+
+  /// `microformat.playerMicroformatRenderer.isFamilySafe`; false —
+  /// возрастное/взрослое ограничение, такие Shorts пропускаются.
+  final bool? isFamilySafe;
+
   const WatchPageMeta(
       {this.signatureTimestamp,
       this.playerJsUrl,
       this.visitorData,
-      this.channelAvatar});
+      this.channelAvatar,
+      this.isShortsEligible,
+      this.isFamilySafe});
 }
 
 /// Абстракция над получением WatchPageMeta — оркестратор зависит только
 /// от неё, чтобы оставаться тестируемым без сети.
 abstract class WatchPageMetaProvider {
   Future<WatchPageMeta?> fetch(String videoId);
+}
+
+/// Parses Shorts-related flags from `ytInitialPlayerResponse` embedded in
+/// a watch page HTML. Pure function, exposed for tests/reuse.
+WatchPageMeta parseWatchPageMetadata(String html) {
+  final json = _extractAssignedJson(html, 'ytInitialPlayerResponse');
+  if (json == null) return const WatchPageMeta();
+  try {
+    final decoded = jsonDecode(json);
+    if (decoded is! Map) return const WatchPageMeta();
+    final mf = (decoded['microformat'] as Map?)?['playerMicroformatRenderer'];
+    bool? shorts;
+    bool? familySafe;
+    if (mf is Map) {
+      if (mf['isShortsEligible'] is bool) {
+        shorts = mf['isShortsEligible'] as bool;
+      }
+      if (mf['isFamilySafe'] is bool) {
+        familySafe = mf['isFamilySafe'] as bool;
+      }
+    }
+    return WatchPageMeta(
+      isShortsEligible: shorts,
+      isFamilySafe: familySafe,
+    );
+  } catch (_) {
+    return const WatchPageMeta();
+  }
+}
+
+String? _extractAssignedJson(String html, String variableName) {
+  final marker = RegExp('(?:var\\s+|window\\[\\")${RegExp.escape(variableName)}'
+      '(?:\\"\\]\\s*=|\\s*=)\\s*');
+  final match = marker.firstMatch(html);
+  if (match == null) return null;
+  var i = match.end;
+  while (i < html.length && (html[i] == ' ' || html[i] == '\n' || html[i] == '\r' || html[i] == '\t')) {
+    i++;
+  }
+  if (i >= html.length || html[i] != '{') return null;
+  final start = i;
+  var depth = 0;
+  var inString = false;
+  var escaped = false;
+  for (; i < html.length; i++) {
+    final ch = html[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch == '\\') {
+        escaped = true;
+      } else if (ch == '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch == '"') {
+      inString = true;
+    } else if (ch == '{') {
+      depth++;
+    } else if (ch == '}') {
+      depth--;
+      if (depth == 0) return html.substring(start, i + 1);
+    }
+  }
+  return null;
 }
 
 /// Реальная реализация через GET watch-страницы.
@@ -89,11 +166,14 @@ class HttpWatchPageMetaProvider implements WatchPageMetaProvider {
           } catch (_) {}
         }
         final avatar = channelAvatarFromWatchHtml(html);
+        final parsed = parseWatchPageMetadata(html);
         return WatchPageMeta(
           signatureTimestamp: stsStr == null ? null : int.parse(stsStr),
           playerJsUrl: jsUrl,
           visitorData: visitorData,
           channelAvatar: avatar.isEmpty ? null : avatar,
+          isShortsEligible: parsed.isShortsEligible,
+          isFamilySafe: parsed.isFamilySafe,
         );
       } finally {
         client.close();

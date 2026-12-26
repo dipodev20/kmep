@@ -110,9 +110,25 @@ class PlayerParser {
       tags: ((videoDetails['keywords'] as List?)?.cast<String>()) ?? const [],
       category: microformat?['category'] as String?,
       isLive: isLive,
+      isShort: isShortsEligibleResponse(response),
       streams: streams,
       hlsManifestUrl: hlsManifestUrl,
     );
+  }
+
+  /// Data flag from `microformat.playerMicroformatRenderer.isShortsEligible`
+  /// (and the newer `videoDetails.isShortsEligible` fallback). Never uses
+  /// duration/title heuristics.
+  static bool isShortsEligibleResponse(Map<String, dynamic> response) {
+    final mf = (response['microformat'] as Map?)?['playerMicroformatRenderer'];
+    if (mf is Map && mf['isShortsEligible'] is bool) {
+      return mf['isShortsEligible'] as bool;
+    }
+    final vd = response['videoDetails'];
+    if (vd is Map && vd['isShortsEligible'] is bool) {
+      return vd['isShortsEligible'] as bool;
+    }
+    return false;
   }
 
   static List<Map<String, dynamic>> rawFormats(Map<String, dynamic> response) {

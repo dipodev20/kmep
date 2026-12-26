@@ -45,7 +45,7 @@ Vidora, `main` and release tags are not touched in this stage.
 - [x] Добавить `shortsSequence` поверх `/reel/reel_watch_sequence`:
   continuation, дедупликация внутри и между страницами, обогащение из
   prefetch (`videoDetails`/`microformat`).
-- [ ] Поддержать `isShortsEligible` (watch meta, ответ player/metadata,
+- [x] Поддержать `isShortsEligible` (watch meta, ответ player/metadata,
   `VideoInfo`).
 - [ ] Починить вкладку Shorts канала (`shortsLockupViewModel`,
   continuation, пустая страница без ошибки).

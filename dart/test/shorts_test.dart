@@ -279,5 +279,56 @@ void main() {
     });
   });
 
+  group('isShortsEligible data flag', () {
+    test('PlayerParser sets VideoInfo.isShort from microformat', () {
+      final shortVideo = PlayerParser.parse({
+        'playabilityStatus': {'status': 'OK'},
+        'videoDetails': {
+          'videoId': 's1',
+          'title': 'Short',
+          'lengthSeconds': '42',
+        },
+        'microformat': {
+          'playerMicroformatRenderer': {
+            'isShortsEligible': true,
+            'isFamilySafe': true,
+          }
+        },
+        'streamingData': {
+          'formats': [
+            {
+              'itag': 18,
+              'url': 'https://gv.example/mux',
+              'mimeType': 'video/mp4; codecs="avc1.4"',
+            }
+          ]
+        },
+      }, fallbackVideoId: 's1');
+      expect(shortVideo.isShort, isTrue);
+      final normal = PlayerParser.parse({
+        'playabilityStatus': {'status': 'OK'},
+        'videoDetails': {'videoId': 'v1', 'title': 'Video'},
+        'microformat': {
+          'playerMicroformatRenderer': {'isShortsEligible': false}
+        },
+      }, fallbackVideoId: 'v1');
+      expect(normal.isShort, isFalse);
+    });
+
+    test('parseWatchPageMetadata reads live watch HTML fixture', () {
+      final html = File('test/fixtures/watch_short.html').readAsStringSync();
+      final meta = parseWatchPageMetadata(html);
+      expect(meta.isShortsEligible, isTrue);
+      expect(meta.isFamilySafe, isTrue);
+      // Sanity: unrelated braces inside JSON strings do not break extraction.
+      final tricky = parseWatchPageMetadata(
+          '<script>var ytInitialPlayerResponse = {"x":"} not end {",'
+          '"microformat":{"playerMicroformatRenderer":'
+          '{"isShortsEligible":true,"isFamilySafe":false}}};</script>');
+      expect(tricky.isShortsEligible, isTrue);
+      expect(tricky.isFamilySafe, isFalse);
+    });
+  });
+
 }
 
