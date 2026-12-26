@@ -399,6 +399,39 @@ void main() {
       expect(item, isNotNull);
       expect(item!.isAgeRestricted, isTrue);
     });
+
+    test('bot-check errorScreen with webPageType is BOT_CHECK, not AGE', () {
+      expect(
+          PlayerParser.isAgeRestrictedResponse({
+            'playabilityStatus': {
+              'status': 'LOGIN_REQUIRED',
+              'reason': 'Войдите в аккаунт, чтобы подтвердить, что вы не бот',
+              'errorScreen': {
+                'playerInterstitialRenderer': {
+                  'webPageType': 'WEB_PAGE_TYPE_UNKNOWN',
+                  'message': 'sign in',
+                }
+              }
+            }
+          }),
+          isFalse);
+      try {
+        PlayerParser.parse({
+          'playabilityStatus': {
+            'status': 'LOGIN_REQUIRED',
+            'reason': 'Войдите в аккаунт, чтобы подтвердить, что вы не бот',
+            'errorScreen': {
+              'playerInterstitialRenderer': {
+                'webPageType': 'WEB_PAGE_TYPE_UNKNOWN',
+              }
+            }
+          }
+        }, fallbackVideoId: 'x');
+        fail('expected KMEPException');
+      } on KMEPException catch (e) {
+        expect(e.code, KMEPErrorCode.botCheck);
+      }
+    });
   });
 
 }

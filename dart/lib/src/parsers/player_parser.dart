@@ -162,7 +162,11 @@ class PlayerParser {
       return KMEPErrorCode.age;
     }
     final lower = _playabilityText(playabilityStatus, reason).toLowerCase();
-    if (lower.contains('age') ||
+    // Слово age именно как слово: иначе "page"/"message" в errorScreen
+    // дают ложное AGE (например, на bot-check странице).
+    final hasAgeWord =
+        RegExp(r'(^|[^a-z])age([^a-z]|$)').hasMatch(lower);
+    if (hasAgeWord ||
         lower.contains('confirm your age') ||
         lower.contains('age-restricted') ||
         lower.contains('age restricted') ||
