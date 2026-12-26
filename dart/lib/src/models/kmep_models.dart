@@ -434,6 +434,10 @@ class LiveChatMessage {
   final List<LiveChatRun> runs;
   final String authorChannelId;
   final int timestampUsec;
+  final bool isSuperChat;
+  final bool isMembership;
+
+  bool get isPriority => isSuperChat || isMembership;
 
   const LiveChatMessage({
     required this.id,
@@ -443,6 +447,8 @@ class LiveChatMessage {
     this.runs = const [],
     this.authorChannelId = '',
     this.timestampUsec = 0,
+    this.isSuperChat = false,
+    this.isMembership = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -453,6 +459,8 @@ class LiveChatMessage {
         'runs': runs.map((r) => r.toJson()).toList(),
         'authorChannelId': authorChannelId,
         'timestampUsec': timestampUsec,
+        'isSuperChat': isSuperChat,
+        'isMembership': isMembership,
       };
 }
 

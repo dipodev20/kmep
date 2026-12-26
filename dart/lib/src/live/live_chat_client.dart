@@ -46,10 +46,13 @@ class LiveChatClient {
   /// Initial chat continuation + live status/viewer count for [videoId].
   /// Fetches the popout page to pick the unfiltered "Live chat" continuation
   /// (all messages), falling back to `/next`'s default continuation.
-  Future<LiveChatStart> start(String videoId) async {
+  Future<LiveChatStart> start(
+    String videoId, {
+    bool allMessages = false,
+  }) async {
     final resp = await _client.fetchNext(videoId, hl: _hl, gl: _gl);
     final start = parseLiveChatStart(resp);
-    if (!start.isLive) return start;
+    if (!start.isLive || !allMessages) return start;
     String? allChat;
     try {
       final uri = Uri.https('www.youtube.com', '/live_chat', {
@@ -372,6 +375,7 @@ LiveChatMessage? _messageFromItem(Map item) {
       runs: runs,
       authorChannelId: paid['authorExternalChannelId']?.toString() ?? '',
       timestampUsec: int.tryParse(paid['timestampUsec']?.toString() ?? '') ?? 0,
+      isSuperChat: true,
     );
   }
   final member = item['liveChatMembershipItemRenderer'];
@@ -387,6 +391,7 @@ LiveChatMessage? _messageFromItem(Map item) {
       authorChannelId: member['authorExternalChannelId']?.toString() ?? '',
       timestampUsec:
           int.tryParse(member['timestampUsec']?.toString() ?? '') ?? 0,
+      isMembership: true,
     );
   }
   return null;

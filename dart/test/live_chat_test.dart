@@ -367,9 +367,56 @@ void main() {
       );
     });
     final client = LiveChatClient(hl: 'en', gl: 'US', httpClient: mock);
-    final start = await client.start('live1');
+    final start = await client.start('live1', allMessages: true);
     expect(start.isLive, isTrue);
     expect(start.continuation, 'ALL_TOK');
     expect(start.viewerCount, 777);
+
+    final top = await client.start('live1');
+    expect(top.continuation, 'TOP_TOK');
+  });
+
+  test('paid and membership messages keep priority flags', () {
+    final page = parseLiveChatPage({
+      'continuationContents': {
+        'liveChatContinuation': {
+          'continuations': [
+            {
+              'invalidationContinuationData': {'continuation': 'NEXT'},
+            },
+          ],
+          'actions': [
+            {
+              'addChatItemAction': {
+                'item': {
+                  'liveChatPaidMessageRenderer': {
+                    'id': 'sc1',
+                    'authorName': {'simpleText': '@rich'},
+                    'message': {'simpleText': 'super'},
+                    'purchaseAmountText': {'simpleText': '\$5.00'},
+                  },
+                },
+              },
+            },
+            {
+              'addChatItemAction': {
+                'item': {
+                  'liveChatMembershipItemRenderer': {
+                    'id': 'mem1',
+                    'authorName': {'simpleText': '@member'},
+                    'headerSubtext': {'simpleText': 'New member'},
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(page.messages, hasLength(2));
+    expect(page.messages[0].isSuperChat, isTrue);
+    expect(page.messages[0].isPriority, isTrue);
+    expect(page.messages[1].isMembership, isTrue);
+    expect(page.messages[1].isPriority, isTrue);
   });
 }
