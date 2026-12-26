@@ -330,5 +330,28 @@ void main() {
     });
   });
 
+  group('channel Shorts tab', () {
+    test('parses live channel Shorts lockups and continuation', () {
+      final client = ChannelClient(hl: 'ru', gl: 'RU');
+      final page =
+          client.testParseChannelVideos(_loadJson('channel_shorts.json'));
+      client.close();
+      expect(page.videos, hasLength(3));
+      expect(page.videos.every((v) => v.isShort), isTrue);
+      expect(page.videos.first.videoId, 'bten5KajPFM');
+      expect(page.videos.first.title, isNotEmpty);
+      expect(page.videos.first.viewCount, greaterThan(0));
+      expect(page.continuation, isNotNull);
+    });
+
+    test('empty channel Shorts page returns empty list without error', () {
+      final client = ChannelClient();
+      final page = client.testParseChannelVideos({'contents': {}});
+      client.close();
+      expect(page.videos, isEmpty);
+      expect(page.continuation, isNull);
+    });
+  });
+
 }
 

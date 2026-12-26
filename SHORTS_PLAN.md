@@ -47,7 +47,7 @@ Vidora, `main` and release tags are not touched in this stage.
   prefetch (`videoDetails`/`microformat`).
 - [x] Поддержать `isShortsEligible` (watch meta, ответ player/metadata,
   `VideoInfo`).
-- [ ] Починить вкладку Shorts канала (`shortsLockupViewModel`,
+- [x] Починить вкладку Shorts канала (`shortsLockupViewModel`,
   continuation, пустая страница без ошибки).
 - [ ] Возрастные ограничения: помечать `isAgeRestricted`, пропускать
   такие записи в последовательности; для потока сохранять

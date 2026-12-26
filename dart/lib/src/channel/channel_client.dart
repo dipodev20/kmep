@@ -18,7 +18,8 @@ import '../clients/client_configs.dart';
 import '../clients/innertube_client.dart';
 import '../core/avatar_url.dart';
 import '../models/kmep_models.dart';
-import '../search/search_client.dart' show parseRelatedVideos, runsText;
+import '../search/search_client.dart'
+    show parseRelatedVideos, parseShortsLockup, runsText;
 
 /// InnerTube `browse` params for channel tab selectors (protobuf,
 /// base64) — the same ones YouTube's own tab chips send. Sorted by
@@ -83,33 +84,7 @@ class ChannelClient {
       hl: _hl,
       gl: _gl,
     );
-    final videos = <VideoSearchResult>[];
-    String? nextToken;
-    _walk(resp, (node) {
-      // Новая структура (2025+): richGridRenderer → richItemRenderer →
-      // lockupViewModel. Старая: gridRenderer → gridVideoRenderer.
-      final lockup = node['lockupViewModel'];
-      if (lockup is Map && lockup['contentId'] is String) {
-        final item = _lockupToVideo(lockup.cast<String, dynamic>(),
-            contentId: lockup['contentId'] as String);
-        if (item != null) videos.add(item);
-      }
-      final gridVideo = node['gridVideoRenderer'];
-      if (gridVideo is Map) {
-        final item = _gridVideoToItem(gridVideo.cast<String, dynamic>());
-        if (item != null) videos.add(item);
-      }
-      final cont = node['continuationItemRenderer'];
-      if (cont is Map) {
-        final t = _continuationToken(cont);
-        if (t != null) nextToken = t;
-      }
-    });
-    if (videos.isEmpty && continuation == null) {
-      throw const KMEPException(
-          KMEPErrorCode.channelUnavailable, 'channel videos page is empty');
-    }
-    return ChannelVideosPage(videos: videos, continuation: nextToken);
+    return _parseChannelVideosResponse(resp);
   }
 
   /// A playlist's metadata plus its first page of videos. Works with
@@ -179,20 +154,49 @@ class ChannelClient {
   ChannelInfo? testParseChannelHeader(Map<String, dynamic> resp) =>
       _parseChannelHeader(resp);
 
-  ChannelVideosPage testParseChannelVideos(Map<String, dynamic> resp) {
+  ChannelVideosPage testParseChannelVideos(Map<String, dynamic> resp) =>
+      _parseChannelVideosResponse(resp);
+
+  ChannelVideosPage _parseChannelVideosResponse(
+      Map<String, dynamic> resp) {
     final videos = <VideoSearchResult>[];
+    final seen = <String>{};
     String? nextToken;
     _walk(resp, (node) {
+      // Новая структура (2025+): richGridRenderer → richItemRenderer →
+      // lockupViewModel. Вкладка Shorts отдаёт shortsLockupViewModel.
+      // Старая: gridRenderer → gridVideoRenderer.
       final lockup = node['lockupViewModel'];
       if (lockup is Map && lockup['contentId'] is String) {
         final item = _lockupToVideo(lockup.cast<String, dynamic>(),
             contentId: lockup['contentId'] as String);
-        if (item != null) videos.add(item);
+        if (item != null && seen.add(item.videoId)) videos.add(item);
+      }
+      final shorts = node['shortsLockupViewModel'];
+      if (shorts is Map) {
+        final item = parseShortsLockup(shorts.cast<String, dynamic>());
+        if (item != null && seen.add(item.videoId)) videos.add(item);
+      }
+      final reel = node['reelItemRenderer'];
+      if (reel is Map) {
+        final id = reel['videoId']?.toString() ?? '';
+        if (id.isNotEmpty && seen.add(id)) {
+          videos.add(VideoSearchResult(
+            videoId: id,
+            title: runsText(reel['headline']) ?? '',
+            channelName: '',
+            durationSeconds: 0,
+            viewCount: 0,
+            thumbnailUrl: _lastThumbnail(reel.cast<String, dynamic>()),
+            uploadDate: '',
+            isShort: true,
+          ));
+        }
       }
       final gridVideo = node['gridVideoRenderer'];
       if (gridVideo is Map) {
         final item = _gridVideoToItem(gridVideo.cast<String, dynamic>());
-        if (item != null) videos.add(item);
+        if (item != null && seen.add(item.videoId)) videos.add(item);
       }
       final cont = node['continuationItemRenderer'];
       if (cont is Map) {
@@ -200,6 +204,8 @@ class ChannelClient {
         if (t != null) nextToken = t;
       }
     });
+    // Валидная пустая страница (например, у канала нет Shorts или
+    // закончилась лента) — не ошибка.
     return ChannelVideosPage(videos: videos, continuation: nextToken);
   }
 
