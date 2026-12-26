@@ -89,6 +89,17 @@ class InnerTubeClient {
     return _post(config.browseEndpoint(), body, 'browse');
   }
 
+  /// One `live_chat/get_live_chat` request. [continuation] comes from
+  /// `/next` (`liveChatRenderer`) or a previous chat response.
+  Future<Map<String, dynamic>> fetchLiveChat(String continuation,
+      {String hl = 'en', String gl = 'US'}) async {
+    final body = {
+      'context': config.buildContext(hl: hl, gl: gl),
+      'continuation': continuation,
+    };
+    return _post(config.liveChatEndpoint(), body, 'live_chat');
+  }
+
   /// [params] — InnerTube-фильтры поиска в protobuf-base64 (например
   /// '8gEBGgIgAQ==' = только шортсы, как чип «Shorts» в поиске YouTube).
   Future<Map<String, dynamic>> fetchSearch(String query,
@@ -106,6 +117,41 @@ class InnerTubeClient {
       },
     };
     return _post(config.searchEndpoint(), body, 'search');
+  }
+
+  /// Fetches a plain page (e.g. the live_chat popout HTML that carries the
+  /// "Live chat" / unfiltered continuation token).
+  Future<String> fetchText(Uri uri) async {
+    try {
+      final resp = await _http.get(
+        uri,
+        headers: {'User-Agent': config.userAgent},
+      ).timeout(timeout);
+      if (resp.statusCode == 429) {
+        throw KMEPException(KMEPErrorCode.rateLimited, 'Rate limited on GET',
+            clientId: config.id);
+      }
+      if (resp.statusCode == 403) {
+        throw KMEPException(KMEPErrorCode.http403, 'HTTP 403 on GET',
+            clientId: config.id);
+      }
+      if (resp.statusCode != 200) {
+        throw KMEPException(
+          KMEPErrorCode.networkError,
+          'HTTP ${resp.statusCode} on GET',
+          clientId: config.id,
+        );
+      }
+      return resp.body;
+    } on KMEPException {
+      rethrow;
+    } on TimeoutException catch (e) {
+      throw KMEPException(KMEPErrorCode.timeout, 'Request timed out on GET',
+          clientId: config.id, cause: e);
+    } catch (e) {
+      throw KMEPException(KMEPErrorCode.networkError, 'GET failed: $e',
+          clientId: config.id, cause: e);
+    }
   }
 
   Future<Map<String, dynamic>> _post(

@@ -47,13 +47,28 @@ export 'src/models/kmep_models.dart'
         PlaylistVideosPage,
         CommentInfo,
         CommentsPage,
+        LiveChatRun,
+        LiveChatMessage,
+        LiveChatStart,
+        LiveChatPage,
         KMEPErrorCode,
         KMEPErrorCodeReason,
         KMEPException;
 
 // ---- Search / shorts feed -------------------------------------------------
 export 'src/search/search_client.dart'
-    show SearchClient, ShortsFeedPage, kShortsSearchParams, parseRelatedVideos;
+    show
+        SearchClient,
+        ShortsFeedPage,
+        kShortsSearchParams,
+        kLiveSearchParams,
+        parseRelatedVideos;
+export 'src/live/live_chat_client.dart'
+    show
+        LiveChatClient,
+        parseLiveChatStart,
+        parseLiveChatPage,
+        parseAllChatContinuation;
 
 // ---- Channels / playlists -------------------------------------------------
 export 'src/channel/channel_client.dart'

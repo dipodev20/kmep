@@ -364,6 +364,16 @@ class VideoSearchResult {
   final String uploadDate;
   final bool isShort;
 
+  /// Current live broadcast (metadata badge LIVE_NOW), not title heuristics.
+  final bool isLive;
+
+  /// Finished live broadcast (localized "Streamed ..." marker in
+  /// `publishedTimeText`), distinct from a regular uploaded video.
+  final bool isStreamRecording;
+
+  /// Concurrent viewers for a live broadcast, when YouTube exposes it.
+  final int liveViewerCount;
+
   const VideoSearchResult({
     required this.videoId,
     required this.title,
@@ -374,6 +384,9 @@ class VideoSearchResult {
     required this.uploadDate,
     this.channelAvatar = '',
     this.isShort = false,
+    this.isLive = false,
+    this.isStreamRecording = false,
+    this.liveViewerCount = 0,
   });
 
   Map<String, dynamic> toJson() => {
@@ -386,7 +399,103 @@ class VideoSearchResult {
         'thumbnailUrl': thumbnailUrl,
         'uploadDate': uploadDate,
         'isShort': isShort,
+        'isLive': isLive,
+        'isStreamRecording': isStreamRecording,
+        'liveViewerCount': liveViewerCount,
       };
+}
+
+/// One inline run inside a live chat message: either plain text (including
+/// standard Unicode emoji) or a custom channel emoji image.
+class LiveChatRun {
+  final String text;
+  final String? emojiUrl;
+  final bool isCustomEmoji;
+
+  const LiveChatRun({
+    this.text = '',
+    this.emojiUrl,
+    this.isCustomEmoji = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'text': text,
+        if (emojiUrl != null) 'emojiUrl': emojiUrl,
+        'isCustomEmoji': isCustomEmoji,
+      };
+}
+
+/// One read-only live chat message from `live_chat/get_live_chat`.
+class LiveChatMessage {
+  final String id;
+  final String authorName;
+  final String authorPhoto;
+  final String text;
+  final List<LiveChatRun> runs;
+  final String authorChannelId;
+  final int timestampUsec;
+  final bool isSuperChat;
+  final bool isMembership;
+
+  bool get isPriority => isSuperChat || isMembership;
+
+  const LiveChatMessage({
+    required this.id,
+    required this.authorName,
+    required this.authorPhoto,
+    required this.text,
+    this.runs = const [],
+    this.authorChannelId = '',
+    this.timestampUsec = 0,
+    this.isSuperChat = false,
+    this.isMembership = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'authorName': authorName,
+        'authorPhoto': authorPhoto,
+        'text': text,
+        'runs': runs.map((r) => r.toJson()).toList(),
+        'authorChannelId': authorChannelId,
+        'timestampUsec': timestampUsec,
+        'isSuperChat': isSuperChat,
+        'isMembership': isMembership,
+      };
+}
+
+/// Start/poll result for a live broadcast chat. [continuation] is the
+/// token for the next `get_live_chat` request; null means chat/stream ended.
+class LiveChatStart {
+  final String? continuation;
+  final int? viewerCount;
+  final bool isLive;
+  final bool statusKnown;
+  final String title;
+  final String channelName;
+
+  const LiveChatStart({
+    this.continuation,
+    this.viewerCount,
+    this.isLive = false,
+    this.statusKnown = false,
+    this.title = '',
+    this.channelName = '',
+  });
+}
+
+class LiveChatPage {
+  final List<LiveChatMessage> messages;
+  final String? continuation;
+  final bool ended;
+  final Duration? pollInterval;
+
+  const LiveChatPage({
+    required this.messages,
+    this.continuation,
+    this.ended = false,
+    this.pollInterval,
+  });
 }
 
 class SearchResultPage {

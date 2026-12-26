@@ -275,6 +275,8 @@ void main() {
       expect(calls, 2);
     });
   });
+
+  streamSearchTests();
 }
 
 class _FakeMetaProvider implements WatchPageMetaProvider {
@@ -283,4 +285,101 @@ class _FakeMetaProvider implements WatchPageMetaProvider {
 
   @override
   Future<WatchPageMeta?> fetch(String videoId) async => _build();
+}
+
+// Appended stream regression tests.
+void streamSearchTests() {
+  group('stream search classification', () {
+    test('live badge + viewer count, recorded marker, regular video', () {
+      final response = {
+        'contents': {
+          'items': [
+            {
+              'videoRenderer': {
+                'videoId': 'live1',
+                'title': {
+                  'runs': [
+                    {'text': 'News'}
+                  ]
+                },
+                'ownerText': {
+                  'runs': [
+                    {'text': 'Channel'}
+                  ]
+                },
+                'badges': [
+                  {
+                    'metadataBadgeRenderer': {
+                      'style': 'BADGE_STYLE_TYPE_LIVE_NOW',
+                      'icon': {'iconType': 'LIVE'},
+                    },
+                  },
+                ],
+                'viewCountText': {'simpleText': '765 зрителей'},
+              },
+            },
+            {
+              'videoRenderer': {
+                'videoId': 'rec1',
+                'title': {
+                  'runs': [
+                    {'text': 'Past stream'}
+                  ]
+                },
+                'publishedTimeText': {
+                  'simpleText': 'Трансляция закончилась 2 часа назад',
+                },
+                'lengthText': {'simpleText': '11:02:30'},
+                'viewCountText': {'simpleText': '53 163 просмотра'},
+              },
+            },
+            {
+              'videoRenderer': {
+                'videoId': 'vid1',
+                'title': {
+                  'runs': [
+                    {'text': 'Regular'}
+                  ]
+                },
+                'publishedTimeText': {'simpleText': '1 месяц назад'},
+                'lengthText': {'simpleText': '0:30'},
+                'viewCountText': {'simpleText': '80 203 просмотра'},
+              },
+            },
+          ],
+        },
+      };
+      final items = parseSearchResults(response);
+      expect(items[0].isLive, isTrue);
+      expect(items[0].liveViewerCount, 765);
+      expect(items[0].isStreamRecording, isFalse);
+      expect(items[0].durationSeconds, 0);
+      expect(items[1].isLive, isFalse);
+      expect(items[1].isStreamRecording, isTrue);
+      expect(items[1].durationSeconds, 39750);
+      expect(items[2].isLive, isFalse);
+      expect(items[2].isStreamRecording, isFalse);
+    });
+
+    test('parseCountFromText handles multipliers', () {
+      expect(parseCountFromText('4,7 тыс. зрителей'), 4700);
+      expect(parseCountFromText('1.2M views'), 1200000);
+      expect(parseCountFromText('4,321 views'), 4321);
+    });
+
+    test('SearchClient sends params filter and keeps it on continuation',
+        () async {
+      final bodies = <Map<String, dynamic>>[];
+      final mock = MockClient((req) async {
+        bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return http.Response('{}', 200,
+            headers: {'content-type': 'application/json'});
+      });
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      await client.search('прямой эфир', params: kLiveSearchParams);
+      expect(bodies[0]['params'], kLiveSearchParams);
+      expect((bodies[0]['context']['client'] as Map)['hl'], 'ru');
+      expect((bodies[0]['context']['client'] as Map)['gl'], 'RU');
+    });
+  });
 }

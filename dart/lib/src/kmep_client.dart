@@ -174,15 +174,20 @@ class Kmep {
     return _orchestrator.resultCache.memo(key, loader, ttl: ttl);
   }
 
-  /// Regular YouTube search. Supports pagination with [continuation].
-  Future<SearchResultPage> search(String query, {String? continuation}) {
+  /// Regular YouTube search. Supports pagination with [continuation] and
+  /// optional InnerTube [params] filters (e.g. [kLiveSearchParams]).
+  Future<SearchResultPage> search(
+    String query, {
+    String? continuation,
+    String? params,
+  }) {
     final cfg = _config;
     return _cached(
-      'search:$hl:$gl:$query:${continuation ?? ''}',
+      'search:$hl:$gl:$params:${continuation ?? ''}:$query',
       () {
         final client = SearchClient(hl: hl, gl: gl);
         return client
-            .search(query, continuation: continuation)
+            .search(query, continuation: continuation, params: params)
             .whenComplete(client.close);
       },
       ttl: Duration(minutes: cfg.searchCacheTtlMinutes),
