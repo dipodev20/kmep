@@ -146,7 +146,8 @@ class InnerTubeClient {
         headers: {'User-Agent': config.userAgent},
       ).timeout(timeout);
       if (resp.statusCode == 429) {
-        throw KMEPException(KMEPErrorCode.rateLimited, 'Rate limited on GET',
+        throw KMEPException(
+            KMEPErrorCode.rateLimited, 'YouTube rate-limited GET (HTTP 429)',
             clientId: config.id);
       }
       if (resp.statusCode == 403) {
@@ -188,7 +189,9 @@ class InnerTubeClient {
           .timeout(timeout);
 
       if (resp.statusCode == 429) {
-        throw KMEPException(KMEPErrorCode.rateLimited, 'Rate limited on $op',
+        throw KMEPException(
+            KMEPErrorCode.rateLimited,
+            'YouTube rate-limited $op (HTTP 429)',
             clientId: config.id);
       }
       if (resp.statusCode == 403) {

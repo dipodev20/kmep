@@ -456,5 +456,97 @@ void main() {
     });
   });
 
+  group('Shorts continuation end and rate-limit errors', () {
+    test('shortsFeed returns empty end page after pagination', () async {
+      var call = 0;
+      final mock = MockClient((req) async {
+        call++;
+        if (call == 1) {
+          return http.Response(
+            File('test/fixtures/shorts_search_ru.json').readAsStringSync(),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode({'contents': {}}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      final first = await client.shortsFeed(query: 'музыка');
+      expect(first.items, isNotEmpty);
+      expect(first.continuation, isNotNull);
+      final end = await client.shortsFeed(
+          query: 'музыка', continuation: first.continuation);
+      expect(end.items, isEmpty);
+      expect(end.continuation, isNull);
+      expect(call, 2);
+    });
+
+    test('shortsSequence returns empty end page without error', () async {
+      var call = 0;
+      final mock = MockClient((req) async {
+        call++;
+        if (call == 1) {
+          return http.Response(
+            File('test/fixtures/shorts_sequence_seed_ru.json')
+                .readAsStringSync(),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode({'entries': []}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      final first = await client.shortsSequence(videoId: 'YVNSdsZ2xKU');
+      expect(first.items, hasLength(1));
+      expect(first.continuation, isNotNull);
+      final end = await client.shortsSequence(
+          continuation: first.continuation);
+      expect(end.items, isEmpty);
+      expect(end.continuation, isNull);
+    });
+
+    test('parseShortsSequence handles missing continuationEndpoint', () {
+      final page = parseShortsSequence({'entries': []});
+      expect(page.items, isEmpty);
+      expect(page.continuation, isNull);
+    });
+
+    test('shortsFeed rate-limit gives clear RATE_LIMITED error', () async {
+      final mock = MockClient((req) async =>
+          http.Response('Too Many Requests', 429));
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      await expectLater(
+        client.shortsFeed(query: 'музыка'),
+        throwsA(isA<KMEPException>()
+            .having((e) => e.code, 'code', KMEPErrorCode.rateLimited)
+            .having((e) => e.code.reasonCode, 'reasonCode', 'RATE_LIMITED')
+            .having((e) => e.message, 'message', contains('rate-limited search'))
+            .having((e) => e.message, 'message', contains('HTTP 429'))
+            .having((e) => e.clientId, 'clientId', 'WEB')),
+      );
+    });
+
+    test('shortsSequence rate-limit names reel_watch_sequence', () async {
+      final mock = MockClient((req) async => http.Response('', 429));
+      final client = SearchClient(hl: 'en', gl: 'US', httpClient: mock);
+      await expectLater(
+        client.shortsSequence(videoId: 'YVNSdsZ2xKU'),
+        throwsA(isA<KMEPException>()
+            .having((e) => e.code, 'code', KMEPErrorCode.rateLimited)
+            .having((e) => e.message, 'message',
+                contains('rate-limited reel_watch_sequence'))
+            .having((e) => e.message, 'message', contains('HTTP 429'))),
+      );
+    });
+  });
+
 }
 
