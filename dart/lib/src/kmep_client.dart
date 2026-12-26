@@ -212,6 +212,36 @@ class Kmep {
     );
   }
 
+  /// One page of the Shorts swipe sequence. Seed with [videoId], then
+  /// pass [continuation]. Pass the same [seenVideoIds] set across pages
+  /// to filter duplicates (when provided the page bypasses the result
+  /// cache so the dedupe state stays authoritative).
+  Future<ShortsSequencePage> shortsSequence({
+    String? videoId,
+    String? continuation,
+    Set<String>? seenVideoIds,
+  }) {
+    final cfg = _config;
+    Future<ShortsSequencePage> load() {
+      final client = SearchClient(hl: hl, gl: gl);
+      return client
+          .shortsSequence(
+            videoId: videoId,
+            continuation: continuation,
+            seenVideoIds: seenVideoIds,
+          )
+          .whenComplete(client.close);
+    }
+
+    if (seenVideoIds != null) return load();
+    return _cached(
+      'shorts_seq:$hl:$gl:${videoId ?? ''}:${continuation ?? ''}',
+      load,
+      ttl: Duration(minutes: cfg.searchCacheTtlMinutes),
+      enabled: cfg.featureEnabled('cache_search'),
+    );
+  }
+
   /// Full channel metadata (title, handle, avatar, banner, subscriber /
   /// video counts, description, social links, available tabs).
   Future<ChannelInfo> getChannel(String channelId) {

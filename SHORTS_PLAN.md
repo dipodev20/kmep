@@ -42,7 +42,7 @@ Vidora, `main` and release tags are not touched in this stage.
 - [x] Пустые страницы Shorts возвращать как пустой список без ошибки.
 - [x] Чинить просмотры/дату из `overlayMetadata.secondaryRow.metadataParts`
   (и старый `secondaryText` как fallback).
-- [ ] Добавить `shortsSequence` поверх `/reel/reel_watch_sequence`:
+- [x] Добавить `shortsSequence` поверх `/reel/reel_watch_sequence`:
   continuation, дедупликация внутри и между страницами, обогащение из
   prefetch (`videoDetails`/`microformat`).
 - [ ] Поддержать `isShortsEligible` (watch meta, ответ player/metadata,

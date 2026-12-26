@@ -29,6 +29,14 @@ class ShortsFeedPage {
   const ShortsFeedPage({required this.items, this.continuation});
 }
 
+/// One page of the swipe Shorts sequence (`/reel/reel_watch_sequence`):
+/// items plus an opaque continuation token (`null` at the end).
+class ShortsSequencePage {
+  final List<VideoSearchResult> items;
+  final String? continuation;
+  const ShortsSequencePage({required this.items, this.continuation});
+}
+
 /// InnerTube search filter (protobuf, base64) that returns only Shorts —
 /// the same one YouTube's own "Shorts" search chip sends. Живая проверка
 /// 2026-12-26: старый 8gEBGgIgAQ== давал обычный поиск с полками Shorts.
@@ -122,6 +130,27 @@ class SearchClient {
     return ShortsFeedPage(items: items, continuation: nextToken);
   }
 
+  /// One page of the shorts swipe sequence: seed by [videoId], then pass
+  /// [continuation]. Pass the same [seenVideoIds] set across pages to
+  /// filter duplicates returned by YouTube.
+  Future<ShortsSequencePage> shortsSequence({
+    String? videoId,
+    String? continuation,
+    Set<String>? seenVideoIds,
+  }) async {
+    if ((videoId == null || videoId.isEmpty) &&
+        (continuation == null || continuation.isEmpty)) {
+      throw ArgumentError('shortsSequence needs videoId or continuation');
+    }
+    final resp = await _client.fetchReelWatchSequence(
+      videoId: videoId,
+      continuation: continuation,
+      hl: _hl,
+      gl: _gl,
+    );
+    return parseShortsSequence(resp, seenVideoIds: seenVideoIds);
+  }
+
   void close() => _client.close();
 }
 
@@ -186,6 +215,118 @@ VideoSearchResult? parseShortsLockup(Map<String, dynamic> lockup) {
     channelName: '',
     durationSeconds: 0,
     viewCount: views.isNotEmpty ? viewsFromText(views) : 0,
+    thumbnailUrl: normalizeHttpUrl(thumb),
+    uploadDate: date,
+    isShort: true,
+  );
+}
+
+/// Parses one `/reel/reel_watch_sequence` response. Deduplicates by
+/// videoId within the page and against [seenVideoIds] (the set is updated
+/// in place so the caller can reuse it for the next continuation).
+ShortsSequencePage parseShortsSequence(
+  Map<String, dynamic> response, {
+  Set<String>? seenVideoIds,
+}) {
+  final seen = seenVideoIds ?? <String>{};
+  final items = <VideoSearchResult>[];
+
+  final entries = response['entries'];
+  if (entries is List) {
+    for (final entry in entries) {
+      if (entry is! Map) continue;
+      final rw = _findReelWatchEndpoint(entry);
+      if (rw == null) continue;
+      final item = _shortsItemFromReelEndpoint(rw);
+      if (item == null) continue;
+      if (!seen.add(item.videoId)) continue;
+      items.add(item);
+    }
+  }
+
+  String? next;
+  final ce =
+      response['continuationEndpoint']?['continuationCommand']?['token'];
+  if (ce is String && ce.isNotEmpty) next = ce;
+
+  return ShortsSequencePage(items: items, continuation: next);
+}
+
+Map<String, dynamic>? _findReelWatchEndpoint(dynamic node, [int depth = 0]) {
+  if (depth > 8 || node == null) return null;
+  if (node is Map) {
+    final direct = node['reelWatchEndpoint'];
+    if (direct is Map && direct['videoId'] is String &&
+        (direct['videoId'] as String).isNotEmpty) {
+      return direct.cast<String, dynamic>();
+    }
+    for (final v in node.values) {
+      final found = _findReelWatchEndpoint(v, depth + 1);
+      if (found != null) return found;
+    }
+  } else if (node is List) {
+    for (final v in node) {
+      final found = _findReelWatchEndpoint(v, depth + 1);
+      if (found != null) return found;
+    }
+  }
+  return null;
+}
+
+VideoSearchResult? _shortsItemFromReelEndpoint(Map<String, dynamic> rw) {
+  final id = rw['videoId']?.toString() ?? '';
+  if (id.isEmpty) return null;
+
+  var title = '';
+  var channel = '';
+  var duration = 0;
+  var views = 0;
+  var date = '';
+  final prefetch = rw['unserializedPrefetchData']?['playerResponse'];
+  if (prefetch is Map) {
+    final vd = prefetch['videoDetails'];
+    final mf = prefetch['microformat']?['playerMicroformatRenderer'];
+    if (vd is Map) {
+      title = vd['title']?.toString() ?? '';
+      channel = vd['author']?.toString() ?? '';
+      duration =
+          int.tryParse(vd['lengthSeconds']?.toString() ?? '') ?? 0;
+      views = int.tryParse(vd['viewCount']?.toString() ?? '') ?? 0;
+    }
+    if (mf is Map) {
+      if (title.isEmpty) title = mf['title']?.toString() ?? '';
+      if (channel.isEmpty) channel = mf['ownerChannelName']?.toString() ?? '';
+      if (duration == 0) {
+        duration = int.tryParse(mf['lengthSeconds']?.toString() ?? '') ?? 0;
+      }
+      if (views == 0) {
+        views = int.tryParse(mf['viewCount']?.toString() ?? '') ?? 0;
+      }
+      date = mf['publishDate']?.toString() ??
+          mf['uploadDate']?.toString() ??
+          '';
+    }
+  }
+
+  var thumb = '';
+  final thumbs = rw['thumbnail']?['thumbnails'];
+  if (thumbs is List && thumbs.isNotEmpty && thumbs.last is Map) {
+    thumb = (thumbs.last as Map)['url']?.toString() ?? '';
+  }
+  if (thumb.isEmpty) {
+    final vd = prefetch is Map ? prefetch['videoDetails'] : null;
+    final list = vd is Map ? (vd['thumbnail']?['thumbnails']) : null;
+    if (list is List && list.isNotEmpty && list.last is Map) {
+      thumb = (list.last as Map)['url']?.toString() ?? '';
+    }
+  }
+
+  return VideoSearchResult(
+    videoId: id,
+    title: title,
+    channelName: channel,
+    durationSeconds: duration,
+    viewCount: views,
     thumbnailUrl: normalizeHttpUrl(thumb),
     uploadDate: date,
     isShort: true,

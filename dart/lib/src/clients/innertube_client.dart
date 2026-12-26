@@ -100,8 +100,26 @@ class InnerTubeClient {
     return _post(config.liveChatEndpoint(), body, 'live_chat');
   }
 
+  /// Свайп-лента Shorts: seed по [videoId] или [continuation] с прошлой
+  /// страницы. Ответ содержит entries с reelWatchEndpoint и continuation.
+  Future<Map<String, dynamic>> fetchReelWatchSequence({
+    String? videoId,
+    String? continuation,
+    String hl = 'en',
+    String gl = 'US',
+  }) async {
+    final body = {
+      'context': config.buildContext(hl: hl, gl: gl),
+      if (continuation != null)
+        'continuation': continuation
+      else
+        'videoId': videoId,
+    };
+    return _post(config.reelWatchSequenceEndpoint(), body, 'reel_watch_sequence');
+  }
+
   /// [params] — InnerTube-фильтры поиска в protobuf-base64 (например
-  /// '8gEBGgIgAQ==' = только шортсы, как чип «Shorts» в поиске YouTube).
+  /// 'EgIQCQ==' = только шортсы, как чип «Shorts» в поиске YouTube).
   Future<Map<String, dynamic>> fetchSearch(String query,
       {String? continuation,
       String? params,

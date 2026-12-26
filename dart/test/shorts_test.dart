@@ -212,5 +212,72 @@ void main() {
     });
   });
 
+  group('reel_watch_sequence', () {
+    test('parses seed page with prefetch metadata', () {
+      final page = parseShortsSequence(_loadJson('shorts_sequence_seed_ru.json'));
+      expect(page.items, hasLength(1));
+      final r = page.items.single;
+      expect(r.videoId, 'h7RWRSTO720');
+      expect(r.title, isNotEmpty);
+      expect(r.channelName, isNotEmpty);
+      expect(r.durationSeconds, greaterThan(0));
+      expect(r.viewCount, greaterThan(0));
+      expect(r.thumbnailUrl, startsWith('https://'));
+      expect(r.isShort, isTrue);
+      expect(page.continuation, isNotNull);
+    });
+
+    test('dedupes within a page and against seenVideoIds across pages', () {
+      final seen = <String>{};
+      final p1 = parseShortsSequence(
+          _loadJson('shorts_sequence_seed_ru.json'), seenVideoIds: seen);
+      expect(p1.items, hasLength(1));
+      final p2 = parseShortsSequence(
+          _loadJson('shorts_sequence_page2_ru.json'), seenVideoIds: seen);
+      expect(p2.items.map((e) => e.videoId).toList(),
+          ['nlensqCrw8U', '40PW_tbJtn4', 'noPrefetch1']);
+      expect(seen, containsAll(['h7RWRSTO720', 'nlensqCrw8U', '40PW_tbJtn4']));
+      // Entry without prefetch still yields a usable card.
+      final noPrefetch = p2.items.last;
+      expect(noPrefetch.thumbnailUrl, startsWith('https://'));
+      expect(noPrefetch.isShort, isTrue);
+    });
+
+    test('SearchClient sends seed and continuation to reel endpoint', () async {
+      final urls = <Uri>[];
+      final bodies = <Map<String, dynamic>>[];
+      final mock = MockClient((req) async {
+        urls.add(req.url);
+        bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+        final name = bodies.length == 1
+            ? 'shorts_sequence_seed_ru.json'
+            : 'shorts_sequence_page2_ru.json';
+        return http.Response(
+          File('test/fixtures/$name').readAsStringSync(),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
+      final seen = <String>{};
+      final p1 = await client.shortsSequence(
+          videoId: 'YVNSdsZ2xKU', seenVideoIds: seen);
+      expect(urls.single.path, endsWith('/youtubei/v1/reel/reel_watch_sequence'));
+      expect(bodies[0]['videoId'], 'YVNSdsZ2xKU');
+      final p2 = await client.shortsSequence(
+          continuation: p1.continuation, seenVideoIds: seen);
+      expect(bodies[1]['continuation'], p1.continuation);
+      expect(bodies[1].containsKey('videoId'), isFalse);
+      expect(p2.items, isNotEmpty);
+    });
+
+    test('requires seed or continuation', () async {
+      final client = SearchClient(httpClient: MockClient((_) async {
+        throw StateError('no request expected');
+      }));
+      expect(() => client.shortsSequence(), throwsArgumentError);
+    });
+  });
+
 }
 
