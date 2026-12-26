@@ -10,6 +10,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Multi-site support is explicitly out of scope for the 1.0 horizon.
 
+## [0.5.3] — 2026-12-26
+
+Streams and live chat release.
+
+### Added
+
+- **Live chat client** — `LiveChatClient` fetches the live chat continuation,
+  polls with YouTube's `timeoutMs` cadence, supports both Top chat and all
+  messages (via the popout page continuation), and parses superchat/membership
+  priority flags plus emoji runs/images.
+- **Live/recorded streams in search** — search results now distinguish live
+  broadcasts from recordings and expose live metadata for the Streams section.
+- **Live chat tests** — coverage for chat parsing, all-messages continuation,
+  timeout cadence, priority flags and search stream classification.
+
+### По-русски
+
+- **Клиент живого чата** — `LiveChatClient` получает continuation чата,
+  опрашивает его с интервалом `timeoutMs` от YouTube, поддерживает режимы
+  «Интересные» и «Все» (через continuation popout-страницы), а также флаги
+  суперчата/участников и эмодзи (серии и изображения).
+- **Эфиры в поиске** — результаты поиска теперь отличают прямые эфиры от
+  записей и отдают данные для раздела «Эфиры».
+- **Тесты живого чата** — разбор чата, continuation «Все», интервал опроса,
+  приоритетные сообщения и классификация эфиров в поиске.
+
 ## [0.5.2] — 2026-12-25
 
 Age-gate error classification release.
@@ -152,7 +178,8 @@ Bugfix release: avatar robustness and stream-selection hardening. No API changes
 Initial prototype: InnerTube client logic, `player.js` resolution, on-device
 PO tokens, extraction cache and diagnostic harness.
 
-[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/dipodev20/kmep/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/dipodev20/kmep/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/dipodev20/kmep/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/dipodev20/kmep/compare/v0.4.3...v0.5.0
