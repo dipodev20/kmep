@@ -8,11 +8,11 @@ See the [repository README](../README.md) for the full overview and integration 
 
 ## Install
 
-Release **0.5.3** is available on pub.dev:
+Release **0.6.0** is available on pub.dev:
 
 ```yaml
 dependencies:
-  kmep: ^0.5.3
+  kmep: ^0.6.0
 ```
 
 Or pin the GitHub tag:
@@ -22,7 +22,7 @@ dependencies:
   kmep:
     git:
       url: https://github.com/dipodev20/kmep
-      ref: v0.5.3
+      ref: v0.6.0
       path: dart
 ```
 
@@ -42,6 +42,12 @@ final results = await kmep.search('lofi hip hop');
 ```
 
 Runnable version: [`example/example.dart`](example/example.dart).
+
+## Shorts and tri-state flags
+
+- `Kmep.shortsFeed(query, continuation)` — Shorts-only search page (`shortsLockupViewModel`, live views/date, continuation).
+- `Kmep.shortsSequence(videoId, continuation, seenVideoIds, minItems, maxRequests)` — deduplicated `/reel/reel_watch_sequence` batches with smooth continuation loading.
+- `VideoSearchResult.isShort` is a `bool` (`true` for Shorts cards and Shorts-tab items). `VideoInfo.isShort` and `StreamBundle.isShortsEligible` are tri-state `bool?` (`null` = unknown, e.g. bot-check/missing microformat). Age-restricted Shorts are marked `isAgeRestricted` and skipped in sequences.
 
 ## Clients and fallback
 
@@ -96,7 +102,7 @@ GPL-3.0-or-later. Derivatives must remain open under GPLv3 and credit this proje
 
 Чистая Dart-библиотека извлечения данных YouTube для Flutter и Dart-приложений. Полное описание и интеграция — в [README репозитория](../README.md).
 
-Релиз **0.5.3** доступен на pub.dev (`kmep: ^0.5.3`) и по тегу GitHub `v0.5.3`.
+Релиз **0.6.0** доступен на pub.dev (`kmep: ^0.6.0`) и по тегу GitHub `v0.6.0`.
 
 Клиенты по умолчанию: **VISIONOS** (основной), **IOS_PRODUCER** (запасной) и **HLS-фолбэк** из ответа VISIONOS; при отклонении прямых потоков порядок: HLS → `IOS_PRODUCER` → повтор VISIONOS с новым `visitorData`. Остальные конфигурации InnerTube в `ClientRegistry` не являются основным порядком приоритета. Кандидаты проверяются Range-запросами; при `TIMEOUT` выполняется один холодный повтор без кэша.
 

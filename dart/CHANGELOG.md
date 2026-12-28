@@ -12,6 +12,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Multi-site support is explicitly out of scope for the 1.0 horizon.
 
+## [0.6.0] — 2026-12-28
+
+Shorts release: Shorts search/feed/sequence, age skipping and tri-state flags.
+
+### Added
+
+- **Shorts search** — live Shorts-only filter (`kShortsSearchParams = EgIQCQ==`)
+  and `shortsLockupViewModel` parsing in regular search results, Shorts feed
+  and channel Shorts tab; live `overlayMetadata.secondaryRow.metadataParts`
+  views/date parsing; empty pages are returned as empty results, not errors.
+- **Shorts feed and swipe sequence** — `Kmep.shortsFeed` pagination and
+  `Kmep.shortsSequence` over `/reel/reel_watch_sequence` with cross-page
+  deduplication (`seenVideoIds`), variable batch loading without pauses or
+  duplicate requests (`minItems`, `maxRequests`), continuation-end empty page
+  and clear `rateLimited` errors.
+- **Age-restricted Shorts** — `VideoSearchResult.isAgeRestricted` detection
+  and skipping in sequences; stream extraction preserves `AGE`; parser avoids
+  false `AGE` classification from generic page text.
+- **Tri-state flags** — `VideoSearchResult.isShort` is `bool` (`true` for
+  Shorts cards). `VideoInfo.isShort` and `StreamBundle.isShortsEligible` are
+  now `bool?` (`true` / `false` / `null` = unknown on bot-check or missing
+  microformat). `StreamBundle.isFamilySafe` is exposed as `bool?`.
+- **Channel Shorts tab** — `kChannelShortsTab` parsing for `shortsLockupViewModel`
+  pages, continuation and empty pages.
+- Fixtures and tests for RU/US Shorts search, swipe pages, channel tab,
+  age-restricted items and bot-check watch pages; updated README/docs in
+  English and Russian.
+
+### Changed
+
+- Package version bumped to `0.6.0` (`RemoteConfig.kmepVersion` default too).
+
+### По-русски
+
+- **Поиск Shorts** — живой Shorts-фильтр (`kShortsSearchParams = EgIQCQ==`) и
+  разбор `shortsLockupViewModel` в обычном поиске, ленте Shorts и вкладке
+  Shorts канала; просмотры/дата из `overlayMetadata.secondaryRow.metadataParts`;
+  пустые страницы возвращаются пустым списком, а не ошибкой.
+- **Лента и свайп-последовательность Shorts** — пагинация `Kmep.shortsFeed`
+  и `Kmep.shortsSequence` поверх `/reel/reel_watch_sequence` со сквозной
+  дедупликацией (`seenVideoIds`), плавной загрузкой переменных пачек без
+  пауз/дублей (`minItems`, `maxRequests`), пустой страницей в конце
+  continuation и понятными ошибками `rateLimited`.
+- **Возрастные Shorts** — пометка `VideoSearchResult.isAgeRestricted`, пропуск
+  в последовательностях; извлечение потоков сохраняет `AGE`; парсер не даёт
+  ложный `AGE` из общего текста страницы.
+- **Tri-state флаги** — `VideoSearchResult.isShort` — `bool` (`true` для
+  Shorts-карточек). `VideoInfo.isShort` и `StreamBundle.isShortsEligible`
+  теперь `bool?` (`true` / `false` / `null` = неизвестно при bot-check или
+  отсутствии microformat). `StreamBundle.isFamilySafe` доступен как `bool?`.
+- **Вкладка Shorts канала** — разбор `shortsLockupViewModel` через
+  `kChannelShortsTab`, continuation и пустые страницы.
+- Фикстуры и тесты для RU/US Shorts-поиска, страниц свайпа, вкладки канала,
+  возрастных роликов и bot-check watch-страниц; обновлены README/доки на двух
+  языках.
+
+### Changed / Изменено
+
+- Версия пакета поднята до `0.6.0` (и значение по умолчанию
+  `RemoteConfig.kmepVersion`).
+
+
 ## [0.5.3] — 2026-12-26
 
 Streams and live chat release.
@@ -180,7 +242,8 @@ Bugfix release: avatar robustness and stream-selection hardening. No API changes
 Initial prototype: InnerTube client logic, `player.js` resolution, on-device
 PO tokens, extraction cache and diagnostic harness.
 
-[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/dipodev20/kmep/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/dipodev20/kmep/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/dipodev20/kmep/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/dipodev20/kmep/compare/v0.5.0...v0.5.1
