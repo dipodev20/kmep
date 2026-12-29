@@ -275,8 +275,7 @@ ShortsSequencePage parseShortsSequence(
   }
 
   String? next;
-  final ce =
-      response['continuationEndpoint']?['continuationCommand']?['token'];
+  final ce = response['continuationEndpoint']?['continuationCommand']?['token'];
   if (ce is String && ce.isNotEmpty) next = ce;
 
   return ShortsSequencePage(items: items, continuation: next);
@@ -286,7 +285,8 @@ Map<String, dynamic>? _findReelWatchEndpoint(dynamic node, [int depth = 0]) {
   if (depth > 8 || node == null) return null;
   if (node is Map) {
     final direct = node['reelWatchEndpoint'];
-    if (direct is Map && direct['videoId'] is String &&
+    if (direct is Map &&
+        direct['videoId'] is String &&
         (direct['videoId'] as String).isNotEmpty) {
       return direct.cast<String, dynamic>();
     }
@@ -322,8 +322,7 @@ VideoSearchResult? _shortsItemFromReelEndpoint(Map<String, dynamic> rw) {
     if (vd is Map) {
       title = vd['title']?.toString() ?? '';
       channel = vd['author']?.toString() ?? '';
-      duration =
-          int.tryParse(vd['lengthSeconds']?.toString() ?? '') ?? 0;
+      duration = int.tryParse(vd['lengthSeconds']?.toString() ?? '') ?? 0;
       views = int.tryParse(vd['viewCount']?.toString() ?? '') ?? 0;
     }
     if (mf is Map) {
@@ -335,9 +334,8 @@ VideoSearchResult? _shortsItemFromReelEndpoint(Map<String, dynamic> rw) {
       if (views == 0) {
         views = int.tryParse(mf['viewCount']?.toString() ?? '') ?? 0;
       }
-      date = mf['publishDate']?.toString() ??
-          mf['uploadDate']?.toString() ??
-          '';
+      date =
+          mf['publishDate']?.toString() ?? mf['uploadDate']?.toString() ?? '';
       if (mf['isFamilySafe'] == false) ageRestricted = true;
     }
   }
@@ -393,8 +391,7 @@ SearchResultPage parseSearchResultPage(Map<String, dynamic> response) {
       }
       final shortsLockup = node['shortsLockupViewModel'];
       if (shortsLockup is Map) {
-        final item =
-            parseShortsLockup(shortsLockup.cast<String, dynamic>());
+        final item = parseShortsLockup(shortsLockup.cast<String, dynamic>());
         if (item != null && seenIds.add(item.videoId)) items.add(item);
       }
       final continuation = node['continuationItemRenderer'];

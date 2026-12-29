@@ -8,6 +8,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-29
+
+Formatting and metadata release (no API changes).
+
+### Fixed
+
+- `dart format` applied to all package sources and tests (7 files:
+  `channel_client.dart`, `innertube_client.dart`, `watch_page_meta.dart`,
+  `player_parser.dart`, `search_client.dart`, `shorts_test.dart`,
+  `stream_bundle_test.dart`).
+- Pana static analysis score fixed from 40/50 to 50/50 (package score
+  150/160 → 160/160).
+
+### Changed
+
+- Version bumped to `0.6.1` (`RemoteConfig.kmepVersion` default too).
+- README updated: GPL-3.0-or-later is explicit and Vidora source code is
+  published under GPL-3.0-or-later at
+  https://github.com/dipodev20/vidora-app (Flutter app in `app/`).
+
+### По-русски
+
+- Применено `dart format` ко всем исходникам и тестам пакета (7 файлов:
+  `channel_client.dart`, `innertube_client.dart`, `watch_page_meta.dart`,
+  `player_parser.dart`, `search_client.dart`, `shorts_test.dart`,
+  `stream_bundle_test.dart`).
+- Static analysis Pana исправлен с 40/50 до 50/50 (оценка пакета
+  150/160 → 160/160).
+- Версия поднята до `0.6.1` (и значение по умолчанию
+  `RemoteConfig.kmepVersion`).
+- Обновлён README: явно указана GPL-3.0-or-later и открытый исходный код
+  Vidora под GPL-3.0-or-later: https://github.com/dipodev20/vidora-app
+  (Flutter-приложение в `app/`). Изменений API нет.
+
+
 - Multi-site support is explicitly out of scope for the 1.0 horizon.
 
 ## [0.6.0] — 2026-12-28
@@ -240,7 +275,8 @@ Bugfix release: avatar robustness and stream-selection hardening. No API changes
 Initial prototype: InnerTube client logic, `player.js` resolution, on-device
 PO tokens, extraction cache and diagnostic harness.
 
-[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/dipodev20/kmep/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/dipodev20/kmep/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/dipodev20/kmep/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/dipodev20/kmep/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/dipodev20/kmep/compare/v0.5.1...v0.5.2

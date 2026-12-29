@@ -98,7 +98,11 @@ String? _extractAssignedJson(String html, String variableName) {
   final match = marker.firstMatch(html);
   if (match == null) return null;
   var i = match.end;
-  while (i < html.length && (html[i] == ' ' || html[i] == '\n' || html[i] == '\r' || html[i] == '\t')) {
+  while (i < html.length &&
+      (html[i] == ' ' ||
+          html[i] == '\n' ||
+          html[i] == '\r' ||
+          html[i] == '\t')) {
     i++;
   }
   if (i >= html.length || html[i] != '{') return null;

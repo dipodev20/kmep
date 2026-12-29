@@ -157,8 +157,7 @@ class ChannelClient {
   ChannelVideosPage testParseChannelVideos(Map<String, dynamic> resp) =>
       _parseChannelVideosResponse(resp);
 
-  ChannelVideosPage _parseChannelVideosResponse(
-      Map<String, dynamic> resp) {
+  ChannelVideosPage _parseChannelVideosResponse(Map<String, dynamic> resp) {
     final videos = <VideoSearchResult>[];
     final seen = <String>{};
     String? nextToken;

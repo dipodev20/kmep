@@ -165,8 +165,7 @@ class PlayerParser {
     final lower = _playabilityText(playabilityStatus, reason).toLowerCase();
     // Слово age именно как слово: иначе "page"/"message" в errorScreen
     // дают ложное AGE (например, на bot-check странице).
-    final hasAgeWord =
-        RegExp(r'(^|[^a-z])age([^a-z]|$)').hasMatch(lower);
+    final hasAgeWord = RegExp(r'(^|[^a-z])age([^a-z]|$)').hasMatch(lower);
     if (hasAgeWord ||
         lower.contains('confirm your age') ||
         lower.contains('age-restricted') ||

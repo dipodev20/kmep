@@ -115,7 +115,8 @@ class InnerTubeClient {
       else
         'videoId': videoId,
     };
-    return _post(config.reelWatchSequenceEndpoint(), body, 'reel_watch_sequence');
+    return _post(
+        config.reelWatchSequenceEndpoint(), body, 'reel_watch_sequence');
   }
 
   /// [params] — InnerTube-фильтры поиска в protobuf-base64 (например
@@ -190,8 +191,7 @@ class InnerTubeClient {
 
       if (resp.statusCode == 429) {
         throw KMEPException(
-            KMEPErrorCode.rateLimited,
-            'YouTube rate-limited $op (HTTP 429)',
+            KMEPErrorCode.rateLimited, 'YouTube rate-limited $op (HTTP 429)',
             clientId: config.id);
       }
       if (resp.statusCode == 403) {

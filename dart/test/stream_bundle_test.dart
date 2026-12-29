@@ -796,7 +796,8 @@ void main() {
       player: (_) => _response(
         formats: [
           _fmt(18, 'https://gv.example/mux18',
-              'video/mp4; codecs="avc1.4, mp4a.4"', height: 360),
+              'video/mp4; codecs="avc1.4, mp4a.4"',
+              height: 360),
         ],
       ),
       metaProvider: _ShortsMeta(),
@@ -810,7 +811,6 @@ void main() {
     expect(bundle.metadata['isFamilySafe'], isTrue);
     orchestrator.dispose();
   });
-
 
   test('age-restricted watch metadata stops extraction with AGE', () async {
     final orchestrator = build(
@@ -827,7 +827,6 @@ void main() {
     orchestrator.dispose();
   });
 
-
   test('bot-check/missing microformat keeps isShortsEligible unknown (null)',
       () async {
     final orchestrator = build(
@@ -835,7 +834,8 @@ void main() {
       player: (_) => _response(
         formats: [
           _fmt(18, 'https://gv.example/mux18',
-              'video/mp4; codecs="avc1.4, mp4a.4"', height: 360),
+              'video/mp4; codecs="avc1.4, mp4a.4"',
+              height: 360),
         ],
       ),
       metaProvider: _UnknownFlagsMeta(),
@@ -849,7 +849,6 @@ void main() {
     expect(bundle.metadata['isFamilySafe'], isNull);
     orchestrator.dispose();
   });
-
 }
 
 Map<String, dynamic> _response({

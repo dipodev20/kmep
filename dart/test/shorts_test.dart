@@ -28,7 +28,8 @@ void main() {
             ['primaryContents']['sectionListRenderer']['contents'] as List;
         final items = sections.first['itemSectionRenderer']['contents'] as List;
         expect(items, isNotEmpty, reason: name);
-        expect((items.first as Map).containsKey('shortsLockupViewModel'), isTrue);
+        expect(
+            (items.first as Map).containsKey('shortsLockupViewModel'), isTrue);
         final cont = sections[1]['continuationItemRenderer']
             ['continuationEndpoint']['continuationCommand']['token'];
         expect(cont, isA<String>());
@@ -41,24 +42,27 @@ void main() {
       expect(seed['entries'], isNotEmpty);
       expect(page2['entries'] as List, hasLength(4));
       final ids = (page2['entries'] as List)
-          .map((e) =>
-              e['command']['reelWatchEndpoint']['videoId'] as String)
+          .map((e) => e['command']['reelWatchEndpoint']['videoId'] as String)
           .toList();
       expect(ids.first, ids.last, reason: 'duplicate kept for dedupe tests');
       final prefetch = page2['entries'].first['command']['reelWatchEndpoint']
           ['unserializedPrefetchData']['playerResponse'];
-      expect(prefetch['microformat']['playerMicroformatRenderer']
-          ['isShortsEligible'], isTrue);
-      expect(prefetch['microformat']['playerMicroformatRenderer']
-          ['isFamilySafe'], isTrue);
+      expect(
+          prefetch['microformat']['playerMicroformatRenderer']
+              ['isShortsEligible'],
+          isTrue);
+      expect(
+          prefetch['microformat']['playerMicroformatRenderer']['isFamilySafe'],
+          isTrue);
     });
 
     test('channel Shorts and watch/age fixtures are present', () {
       final channel = _loadJson('channel_shorts.json');
-      final tabs = channel['contents']['twoColumnBrowseResultsRenderer']
-          ['tabs'] as List;
-      expect(tabs.first['tabRenderer']['content']['richGridRenderer']
-          ['contents'], isNotEmpty);
+      final tabs =
+          channel['contents']['twoColumnBrowseResultsRenderer']['tabs'] as List;
+      expect(
+          tabs.first['tabRenderer']['content']['richGridRenderer']['contents'],
+          isNotEmpty);
       expect(File('test/fixtures/watch_short.html').readAsStringSync(),
           contains('"isShortsEligible": true'));
       final age = _loadJson('player_age_restricted.json');
@@ -66,13 +70,14 @@ void main() {
       final ageSeq = _loadJson('shorts_sequence_age_restricted.json');
       expect(
           ageSeq['entries'][0]['command']['reelWatchEndpoint']
-              ['unserializedPrefetchData']['playerResponse']['microformat']
+                  ['unserializedPrefetchData']['playerResponse']['microformat']
               ['playerMicroformatRenderer']['isFamilySafe'],
           isFalse);
     });
   });
   group('Shorts filter request', () {
-    test('uses live Shorts chip filter on first page, continuation only on next',
+    test(
+        'uses live Shorts chip filter on first page, continuation only on next',
         () async {
       expect(kShortsSearchParams, 'EgIQCQ==');
       final bodies = <Map<String, dynamic>>[];
@@ -214,7 +219,8 @@ void main() {
 
   group('reel_watch_sequence', () {
     test('parses seed page with prefetch metadata', () {
-      final page = parseShortsSequence(_loadJson('shorts_sequence_seed_ru.json'));
+      final page =
+          parseShortsSequence(_loadJson('shorts_sequence_seed_ru.json'));
       expect(page.items, hasLength(1));
       final r = page.items.single;
       expect(r.videoId, 'h7RWRSTO720');
@@ -229,11 +235,11 @@ void main() {
 
     test('dedupes within a page and against seenVideoIds across pages', () {
       final seen = <String>{};
-      final p1 = parseShortsSequence(
-          _loadJson('shorts_sequence_seed_ru.json'), seenVideoIds: seen);
+      final p1 = parseShortsSequence(_loadJson('shorts_sequence_seed_ru.json'),
+          seenVideoIds: seen);
       expect(p1.items, hasLength(1));
-      final p2 = parseShortsSequence(
-          _loadJson('shorts_sequence_page2_ru.json'), seenVideoIds: seen);
+      final p2 = parseShortsSequence(_loadJson('shorts_sequence_page2_ru.json'),
+          seenVideoIds: seen);
       expect(p2.items.map((e) => e.videoId).toList(),
           ['nlensqCrw8U', '40PW_tbJtn4', 'noPrefetch1']);
       expect(seen, containsAll(['h7RWRSTO720', 'nlensqCrw8U', '40PW_tbJtn4']));
@@ -262,7 +268,8 @@ void main() {
       final seen = <String>{};
       final p1 = await client.shortsSequence(
           videoId: 'YVNSdsZ2xKU', seenVideoIds: seen);
-      expect(urls.single.path, endsWith('/youtubei/v1/reel/reel_watch_sequence'));
+      expect(
+          urls.single.path, endsWith('/youtubei/v1/reel/reel_watch_sequence'));
       expect(bodies[0]['videoId'], 'YVNSdsZ2xKU');
       final p2 = await client.shortsSequence(
           continuation: p1.continuation, seenVideoIds: seen);
@@ -316,7 +323,8 @@ void main() {
       final unknown = PlayerParser.parse({
         'playabilityStatus': {'status': 'OK'},
         'videoDetails': {'videoId': 'u1', 'title': 'Unknown'},
-      }, fallbackVideoId: 'u1').isShort;
+      }, fallbackVideoId: 'u1')
+          .isShort;
       expect(unknown, isNull);
     });
 
@@ -387,11 +395,15 @@ void main() {
     });
 
     test('PlayerParser detects age gate fixture', () {
-      expect(PlayerParser.isAgeRestrictedResponse(
-          _loadJson('player_age_restricted.json')), isTrue);
-      expect(PlayerParser.isAgeRestrictedResponse({
-        'playabilityStatus': {'status': 'OK'},
-      }), isFalse);
+      expect(
+          PlayerParser.isAgeRestrictedResponse(
+              _loadJson('player_age_restricted.json')),
+          isTrue);
+      expect(
+          PlayerParser.isAgeRestrictedResponse({
+            'playabilityStatus': {'status': 'OK'},
+          }),
+          isFalse);
     });
 
     test('watch metadata marks age gate and keeps normal short clean', () {
@@ -507,8 +519,7 @@ void main() {
       final first = await client.shortsSequence(videoId: 'YVNSdsZ2xKU');
       expect(first.items, hasLength(1));
       expect(first.continuation, isNotNull);
-      final end = await client.shortsSequence(
-          continuation: first.continuation);
+      final end = await client.shortsSequence(continuation: first.continuation);
       expect(end.items, isEmpty);
       expect(end.continuation, isNull);
     });
@@ -520,15 +531,16 @@ void main() {
     });
 
     test('shortsFeed rate-limit gives clear RATE_LIMITED error', () async {
-      final mock = MockClient((req) async =>
-          http.Response('Too Many Requests', 429));
+      final mock =
+          MockClient((req) async => http.Response('Too Many Requests', 429));
       final client = SearchClient(hl: 'ru', gl: 'RU', httpClient: mock);
       await expectLater(
         client.shortsFeed(query: 'музыка'),
         throwsA(isA<KMEPException>()
             .having((e) => e.code, 'code', KMEPErrorCode.rateLimited)
             .having((e) => e.code.reasonCode, 'reasonCode', 'RATE_LIMITED')
-            .having((e) => e.message, 'message', contains('rate-limited search'))
+            .having(
+                (e) => e.message, 'message', contains('rate-limited search'))
             .having((e) => e.message, 'message', contains('HTTP 429'))
             .having((e) => e.clientId, 'clientId', 'WEB')),
       );
@@ -600,8 +612,8 @@ void main() {
       final client = SearchClient(httpClient: mock);
       final batch = await client.shortsSequence(
           videoId: 'seed', minItems: 3, maxRequests: 4);
-      expect(batch.items.map((e) => e.videoId).toList(),
-          ['one', 'two', 'three']);
+      expect(
+          batch.items.map((e) => e.videoId).toList(), ['one', 'two', 'three']);
       expect(batch.continuation, 'c3');
       expect(call, 3);
     });
@@ -627,9 +639,7 @@ void main() {
       expect(first.continuation, 'c1');
 
       final second = await client.shortsSequence(
-          continuation: first.continuation,
-          seenVideoIds: seen,
-          minItems: 1);
+          continuation: first.continuation, seenVideoIds: seen, minItems: 1);
       expect(second.items.single.videoId, 'b1');
       expect(second.continuation, 'c3');
       expect(call, 3);
@@ -663,15 +673,12 @@ void main() {
       final client = SearchClient(httpClient: MockClient((_) async {
         throw StateError('no request expected');
       }));
-      expect(
-          () => client.shortsSequence(videoId: 'seed', minItems: 0),
+      expect(() => client.shortsSequence(videoId: 'seed', minItems: 0),
           throwsArgumentError);
-      expect(
-          () => client.shortsSequence(videoId: 'seed', maxRequests: 0),
+      expect(() => client.shortsSequence(videoId: 'seed', maxRequests: 0),
           throwsArgumentError);
     });
   });
-
 }
 
 Map<String, dynamic> _seqResponse(List<String> ids, String? continuation) => {
