@@ -106,7 +106,7 @@ A runnable plain-Dart example is included in the published package:
 
 ## Application on KMEP
 
-**Vidora** — an unofficial Android client built on KMEP: https://dipodev20.github.io/vidora-app/ (APK downloads are available on that site). Vidora is not affiliated with YouTube or Google. Vidora's source code is closed.
+**Vidora** — an unofficial Android client built on KMEP: https://dipodev20.github.io/vidora-app/ (APK downloads are available on that site). Vidora is not affiliated with YouTube or Google. Vidora's source code is open under GPL-3.0-or-later: https://github.com/dipodev20/vidora-app.
 
 ## Limitations
 
@@ -177,7 +177,7 @@ dependencies:
 
 ## Приложение на KMEP
 
-**Vidora** — неофициальный Android-клиент на KMEP: https://dipodev20.github.io/vidora-app/ (APK доступен на сайте). Vidora не аффилирована с YouTube или Google. Исходный код Vidora закрыт.
+**Vidora** — неофициальный Android-клиент на KMEP: https://dipodev20.github.io/vidora-app/ (APK доступен на сайте). Vidora не аффилирована с YouTube или Google. Исходный код Vidora открыт под GPL-3.0-or-later: https://github.com/dipodev20/vidora-app.
 
 ## Ограничения
 

@@ -90,7 +90,7 @@ API). See `../docs/AGENT_HANDOFF.md` for the current technical handoff.
 
 ## Application on KMEP
 
-**Vidora** — an unofficial Android client built on KMEP: https://dipodev20.github.io/vidora-app/ (APK downloads are on the site). Vidora is not affiliated with YouTube or Google. Vidora's source code is closed.
+**Vidora** — an unofficial Android client built on KMEP: https://dipodev20.github.io/vidora-app/ (APK downloads are on the site). Vidora is not affiliated with YouTube or Google. Vidora's source code is open under GPL-3.0-or-later: https://github.com/dipodev20/vidora-app.
 
 ## License
 
@@ -106,6 +106,6 @@ GPL-3.0-or-later. Derivatives must remain open under GPLv3 and credit this proje
 
 Клиенты по умолчанию: **VISIONOS** (основной), **IOS_PRODUCER** (запасной) и **HLS-фолбэк** из ответа VISIONOS; при отклонении прямых потоков порядок: HLS → `IOS_PRODUCER` → повтор VISIONOS с новым `visitorData`. Остальные конфигурации InnerTube в `ClientRegistry` не являются основным порядком приоритета. Кандидаты проверяются Range-запросами; при `TIMEOUT` выполняется один холодный повтор без кэша.
 
-Приложение на KMEP: **Vidora** — неофициальный Android-клиент, https://dipodev20.github.io/vidora-app/ (APK доступен на сайте). Исходный код Vidora закрыт.
+Приложение на KMEP: **Vidora** — неофициальный Android-клиент, https://dipodev20.github.io/vidora-app/ (APK доступен на сайте). Исходный код Vidora открыт под GPL-3.0-or-later: https://github.com/dipodev20/vidora-app.
 
 Лицензия: GPL-3.0-or-later.
